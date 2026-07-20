@@ -1,0 +1,22 @@
+# Local-build overlay. Kept OUT of docker-compose.yml so that file stays usable
+# with no source checkout, and kept out of docker-compose.override.yml (which
+# Compose auto-loads) so a local build can never silently replace a GHCR image
+# without you asking for it.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml build
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d
+#
+# deploy.sh uses this same path, so local and release builds cannot drift.
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ghcr.io/rajaguru2004/dispatchhub-backend:${TAG:-latest}
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ghcr.io/rajaguru2004/dispatchhub-frontend:${TAG:-latest}

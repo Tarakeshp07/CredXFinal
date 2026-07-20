@@ -11,6 +11,7 @@ import {
   TripRequest,
   TripStatus
 } from '../models/trip.model';
+import { GeocodeResult } from '../models/geocode.model';
 
 @Injectable({ providedIn: 'root' })
 export class TripService {
@@ -20,6 +21,15 @@ export class TripService {
 
   requestTrip(request: TripRequest): Observable<Trip> {
     return this.http.post<Trip>(this.baseUrl, request);
+  }
+
+  /**
+   * Resolves a typed address to coordinates. Server-side, so no provider key
+   * ever reaches the browser and lookups are cached across users.
+   */
+  geocode(query: string): Observable<GeocodeResult> {
+    const params = new HttpParams().set('q', query);
+    return this.http.get<GeocodeResult>(`${environment.apiBaseUrl}/geocode`, { params });
   }
 
   estimateFare(request: FareEstimateRequest): Observable<FareEstimateResponse> {

@@ -44,6 +44,8 @@ export interface Trip {
   fareEstimate: number | null;
   finalFare: number | null;
   distanceKm: number | null;
+  /** Stamped at request time. Null for trips created before surge pricing. */
+  surgeMultiplier?: number | null;
 
   statusHistory: TripStatusHistoryEntry[];
 }
@@ -68,6 +70,8 @@ export interface FareEstimateResponse {
   estimatedFare: number;
   distanceKm: number;
   estimatedDurationMinutes: number;
+  /** Multiplier applied to estimatedFare; 1.0 means no surge. */
+  surgeMultiplier?: number;
 }
 
 export interface CancelTripRequest {

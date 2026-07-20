@@ -87,6 +87,17 @@ public class Trip {
     @Column(name = "distance_km")
     private Double distanceKm;
 
+    /**
+     * Surge multiplier applied when this trip was requested.
+     *
+     * <p>Stamped once, at request time, and never recomputed. A completed
+     * trip's fare has to stay auditable: recomputing would make historical
+     * fares drift as live demand changes. Null for trips created before surge
+     * pricing existed.
+     */
+    @Column(name = "surge_multiplier", precision = 4, scale = 2)
+    private BigDecimal surgeMultiplier;
+
     @OneToMany(mappedBy = "trip", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @Builder.Default
     private List<TripStatusHistory> statusHistory = new ArrayList<>();

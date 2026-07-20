@@ -1,0 +1,19 @@
+# Guards against anyone building with the repo root as context.
+.git
+.github
+**/node_modules
+**/target
+**/dist
+**/.angular
+docs/
+fix docs/
+seed-data/
+*.md
+.env
+.env.*
+!.env.example
+**/.idea
+**/.vscode
+**/*.iml
+**/*.log
+.claude

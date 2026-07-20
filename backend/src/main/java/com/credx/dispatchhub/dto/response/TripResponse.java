@@ -46,6 +46,8 @@ public class TripResponse {
     private BigDecimal fareEstimate;
     private BigDecimal finalFare;
     private Double distanceKm;
+    /** Multiplier applied at request time. Null for pre-surge trips. */
+    private BigDecimal surgeMultiplier;
 
     private List<TripStatusHistoryResponse> statusHistory;
 }

@@ -9,6 +9,7 @@ import {
   DriverProfile,
   DriverStatus
 } from '../models/driver.model';
+import { DriverEarnings } from '../models/earnings.model';
 
 @Injectable({ providedIn: 'root' })
 export class DriverService {
@@ -38,5 +39,20 @@ export class DriverService {
 
   updateLocation(request: DriverLocationUpdateRequest): Observable<DriverProfile> {
     return this.http.patch<DriverProfile>(`${this.baseUrl}/me/location`, request);
+  }
+
+  /**
+   * Earnings for a driver. Omitting the range lets the server apply its default
+   * (last 30 days) rather than duplicating that policy on the client.
+   */
+  getEarnings(id: number, from?: string, to?: string): Observable<DriverEarnings> {
+    let params = new HttpParams();
+    if (from) {
+      params = params.set('from', from);
+    }
+    if (to) {
+      params = params.set('to', to);
+    }
+    return this.http.get<DriverEarnings>(`${this.baseUrl}/${id}/earnings`, { params });
   }
 }

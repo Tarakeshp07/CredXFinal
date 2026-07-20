@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, interval, startWith, switchMap } from 'rxjs';
+import { EMPTY, Observable, catchError, interval, switchMap } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -11,6 +11,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
 
 import { TripService } from '../../../core/services/trip.service';
+import { TripStreamService } from '../../../core/services/trip-stream.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Trip } from '../../../core/models/trip.model';
 import { TripStatusChipComponent } from '../../shared/components/trip-status-chip.component';
@@ -35,6 +36,7 @@ import { environment } from '../../../../environments/environment';
 export class TripDetailComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly authService = inject(AuthService);
+  private readonly tripStream = inject(TripStreamService);
 
   readonly loading = signal(true);
   readonly notFound = signal(false);
@@ -86,26 +88,44 @@ export class TripDetailComponent implements OnInit {
       return;
     }
 
-    // TODO: replace this interval-based poll with a real-time push channel
-    // (WebSocket via STOMP, or Server-Sent Events) once the backend exposes
-    // one. Polling is a deliberate placeholder - the signal-based `trip()`
-    // state below is what a future push implementation would update instead.
-    interval(environment.pollingIntervalMs)
-      .pipe(
-        startWith(0),
-        switchMap(() => this.tripService.getTripById(this.tripId)),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe({
-        next: (trip) => {
-          this.trip.set(trip);
-          this.loading.set(false);
-        },
-        error: () => {
-          this.notFound.set(true);
-          this.loading.set(false);
-        }
-      });
+    // First paint over plain REST. This is also the only place `notFound` is
+    // set: a stream failure means "connection trouble", not "no such trip", and
+    // conflating the two is how a transient blip turns into a 404 page.
+    this.tripService.getTripById(this.tripId).subscribe({
+      next: (trip) => {
+        this.trip.set(trip);
+        this.loading.set(false);
+        this.subscribeToUpdates();
+      },
+      error: () => {
+        this.notFound.set(true);
+        this.loading.set(false);
+      }
+    });
+  }
+
+  /**
+   * Live updates via SSE, falling back to the original interval poll if the
+   * stream errors or SSE is disabled.
+   *
+   * The catchError sits INSIDE the pipe, so a transient failure swaps in the
+   * polling source instead of killing the subscription. The previous version
+   * handled errors on the outer subscribe, which meant one blip froze the page
+   * permanently and flipped it to "we couldn't find that trip".
+   */
+  private subscribeToUpdates(): void {
+    const poll$ = interval(environment.pollingIntervalMs).pipe(
+      switchMap(() => this.tripService.getTripById(this.tripId)),
+      catchError(() => EMPTY)
+    );
+
+    const updates$ = environment.useSse
+      ? this.tripStream.streamTrip(this.tripId).pipe(catchError(() => poll$))
+      : poll$;
+
+    updates$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (trip) => this.trip.set(trip)
+    });
   }
 
   accept(): void {

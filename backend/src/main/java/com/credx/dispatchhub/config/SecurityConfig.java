@@ -5,6 +5,7 @@ import com.credx.dispatchhub.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -61,6 +62,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        // SSE streams carry no Authorization header - EventSource
+                        // cannot set one. They are authorized instead by a
+                        // single-use, short-lived, topic-bound ticket that was
+                        // minted by an ordinary authenticated request which DID
+                        // run the ownership check (see TripController
+                        // #tripStreamTicket). StreamTicketService.consume throws
+                        // AccessDeniedException before any emitter is created, so
+                        // permitAll here opens no unauthenticated data path.
+                        // Must precede the /api/trips/** rule below to win.
+                        .requestMatchers(HttpMethod.GET, "/api/trips/stream", "/api/trips/*/stream").permitAll()
                         .requestMatchers("/api/drivers/**").hasAnyRole("ADMIN", "DRIVER")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // Trip endpoints are intentionally left open to any authenticated

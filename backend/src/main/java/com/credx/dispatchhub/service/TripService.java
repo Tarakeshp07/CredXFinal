@@ -18,12 +18,15 @@ import com.credx.dispatchhub.exception.ResourceNotFoundException;
 import com.credx.dispatchhub.repository.DriverProfileRepository;
 import com.credx.dispatchhub.repository.TripRepository;
 import com.credx.dispatchhub.repository.UserRepository;
+import com.credx.dispatchhub.sse.SseEmitterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
@@ -36,16 +39,66 @@ public class TripService {
     private final DriverProfileRepository driverProfileRepository;
     private final UserRepository userRepository;
     private final FareEstimationService fareEstimationService;
+    private final SseEmitterRegistry sseRegistry;
+
+    private static final String EVENT_TRIP_UPDATE = "trip-update";
+    private static final String EVENT_POOL_UPDATE = "pool-update";
+
+    /**
+     * Publishes a trip update to its SSE subscribers once the surrounding
+     * transaction commits.
+     *
+     * <p>Two things matter here and both are easy to get wrong:
+     *
+     * <ul>
+     *   <li><b>After commit, not during.</b> Publishing inline would emit state
+     *       that a later rollback erases, leaving every connected client showing
+     *       a transition that never happened.
+     *   <li><b>DTO built inside the transaction.</b> The caller passes an
+     *       already-materialised TripResponse. With {@code open-in-view: false}
+     *       there is no session on the callback thread, so touching a lazy
+     *       association there would throw LazyInitializationException.
+     * </ul>
+     */
+    private void publishAfterCommit(String topic, String eventName, TripResponse response) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            // No active transaction (e.g. a direct call in a unit test).
+            sseRegistry.publish(topic, eventName, response);
+            return;
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                sseRegistry.publish(topic, eventName, response);
+            }
+        });
+    }
+
+    /** Publishes to the trip's own topic. Used by every state transition. */
+    private void publishTripUpdate(Long tripId, TripResponse response) {
+        publishAfterCommit(SseEmitterRegistry.tripTopic(tripId), EVENT_TRIP_UPDATE, response);
+    }
+
+    /**
+     * Publishes to the shared open-request pool, so the driver-facing
+     * incoming-requests page reacts when a trip enters or leaves REQUESTED.
+     */
+    private void publishPoolUpdate(TripResponse response) {
+        publishAfterCommit(SseEmitterRegistry.POOL_TOPIC, EVENT_POOL_UPDATE, response);
+    }
 
     @Transactional
     public TripResponse requestTrip(Long riderId, TripRequest request) {
         User rider = userRepository.findById(riderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Rider not found"));
 
-        double distanceKm = fareEstimationService.distanceKm(
+        // One call rather than re-deriving distance/duration/fare inline. That
+        // inline version duplicated the assumed-average-speed constant, and it
+        // also read the surge multiplier separately from the value quoted to
+        // the rider - so the fare charged could differ from the fare shown.
+        FareEstimateResponse estimate = fareEstimationService.estimate(
                 request.pickupLat(), request.pickupLng(), request.dropoffLat(), request.dropoffLng());
-        double durationMinutes = (distanceKm / 30.0) * 60.0;
-        var fare = fareEstimationService.calculateFare(distanceKm, durationMinutes);
 
         Trip trip = Trip.builder()
                 .rider(rider)
@@ -57,8 +110,10 @@ public class TripService {
                 .dropoffAddress(request.dropoffAddress())
                 .status(TripStatus.REQUESTED)
                 .requestedAt(Instant.now())
-                .fareEstimate(fare)
-                .distanceKm(distanceKm)
+                .fareEstimate(estimate.getEstimatedFare())
+                .distanceKm(estimate.getDistanceKm())
+                // Stamped now, frozen forever - see Trip#surgeMultiplier.
+                .surgeMultiplier(estimate.getSurgeMultiplier())
                 .build();
 
         trip.addStatusHistory(TripStatusHistory.builder()
@@ -67,7 +122,12 @@ public class TripService {
                 .build());
 
         trip = tripRepository.save(trip);
-        return toResponse(trip);
+
+        TripResponse response = toResponse(trip);
+        publishTripUpdate(trip.getId(), response);
+        // A new REQUESTED trip appears in the driver-facing pool.
+        publishPoolUpdate(response);
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -181,7 +241,11 @@ public class TripService {
                 .changedAt(Instant.now())
                 .build());
 
-        return toResponse(tripRepository.save(trip));
+        TripResponse response = toResponse(tripRepository.save(trip));
+        publishTripUpdate(tripId, response);
+        // Claimed, so it drops out of the open-request pool.
+        publishPoolUpdate(response);
+        return response;
     }
 
     @Transactional
@@ -199,7 +263,9 @@ public class TripService {
                 .changedAt(Instant.now())
                 .build());
 
-        return toResponse(tripRepository.save(trip));
+        TripResponse response = toResponse(tripRepository.save(trip));
+        publishTripUpdate(tripId, response);
+        return response;
     }
 
     @Transactional
@@ -217,7 +283,9 @@ public class TripService {
                 .changedAt(Instant.now())
                 .build());
 
-        return toResponse(tripRepository.save(trip));
+        TripResponse response = toResponse(tripRepository.save(trip));
+        publishTripUpdate(tripId, response);
+        return response;
     }
 
     @Transactional
@@ -245,7 +313,9 @@ public class TripService {
         driver.setTotalTrips(driver.getTotalTrips() + 1);
         driverProfileRepository.save(driver);
 
-        return toResponse(tripRepository.save(trip));
+        TripResponse response = toResponse(tripRepository.save(trip));
+        publishTripUpdate(tripId, response);
+        return response;
     }
 
     /**
@@ -265,6 +335,11 @@ public class TripService {
             throw new InvalidTripStateException("Trip is already " + trip.getStatus());
         }
 
+        // Captured before the mutation: a cancelled REQUESTED trip has to be
+        // pulled from the driver-facing pool, a cancelled ACCEPTED one was
+        // never in it.
+        boolean wasInOpenPool = trip.getStatus() == TripStatus.REQUESTED;
+
         trip.setStatus(TripStatus.CANCELLED);
         trip.setCancelledAt(Instant.now());
         trip.setCancellationReason(request != null ? request.reason() : null);
@@ -280,7 +355,12 @@ public class TripService {
             driverProfileRepository.save(driver);
         }
 
-        return toResponse(tripRepository.save(trip));
+        TripResponse response = toResponse(tripRepository.save(trip));
+        publishTripUpdate(tripId, response);
+        if (wasInOpenPool) {
+            publishPoolUpdate(response);
+        }
+        return response;
     }
 
     /**
@@ -299,6 +379,8 @@ public class TripService {
             throw new InvalidTripStateException("Trip is already " + trip.getStatus());
         }
 
+        boolean wasInOpenPool = trip.getStatus() == TripStatus.REQUESTED;
+
         String note = "Force-cancelled by admin (user id: " + adminUserId + ")";
         trip.setStatus(TripStatus.CANCELLED);
         trip.setCancelledAt(Instant.now());
@@ -315,7 +397,15 @@ public class TripService {
             driverProfileRepository.save(driver);
         }
 
-        return toResponse(tripRepository.save(trip));
+        // Publishing here is what stops a rider's open trip page from sitting
+        // on a stale ACCEPTED forever after an admin force-cancels underneath
+        // them - the classic missed publish point.
+        TripResponse response = toResponse(tripRepository.save(trip));
+        publishTripUpdate(tripId, response);
+        if (wasInOpenPool) {
+            publishPoolUpdate(response);
+        }
+        return response;
     }
 
     /**
@@ -377,6 +467,7 @@ public class TripService {
                 .fareEstimate(trip.getFareEstimate())
                 .finalFare(trip.getFinalFare())
                 .distanceKm(trip.getDistanceKm())
+                .surgeMultiplier(trip.getSurgeMultiplier())
                 .statusHistory(history)
                 .build();
     }

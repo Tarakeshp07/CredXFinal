@@ -1,0 +1,11 @@
+# node_modules MUST be excluded: the host copy is built against the host
+# platform and would shadow the `npm ci` result inside the image, producing
+# native-binding errors that are miserable to diagnose.
+node_modules
+dist
+.angular
+.git
+coverage
+*.log
+.env
+.env.*

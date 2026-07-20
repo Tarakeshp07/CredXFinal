@@ -1,0 +1,13 @@
+target/
+.git
+.idea
+*.iml
+*.log
+.env
+.env.*
+application-example.env
+
+# NOTE: src/test is deliberately NOT excluded. The Dockerfile builds with
+# -DskipTests, which skips test EXECUTION but still COMPILES test sources, so
+# they must be present in the build context. (Only -Dmaven.test.skip=true skips
+# compilation.)

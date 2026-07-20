@@ -1,0 +1,103 @@
+<div class="dh-page">
+  <div class="dh-page-header">
+    <h1>Earnings</h1>
+    @if (earnings(); as e) {
+      <span class="period">
+        {{ formatTimestamp(e.periodFrom) }} &ndash; {{ formatTimestamp(e.periodTo) }}
+      </span>
+    }
+  </div>
+
+  @if (loading()) {
+    <div class="dh-loading-state">
+      <mat-spinner diameter="40"></mat-spinner>
+      <p>Loading earnings...</p>
+    </div>
+  } @else if (error(); as err) {
+    <div class="dh-empty-state">
+      <mat-icon>error_outline</mat-icon>
+      <p>{{ err }}</p>
+      <button mat-stroked-button (click)="load()">Try again</button>
+    </div>
+  } @else if (earnings(); as e) {
+    @if (isAdminView()) {
+      <p class="admin-note">Viewing earnings for {{ e.driverName }}.</p>
+    }
+
+    <div class="stat-grid">
+      <app-stat-card
+        label="Gross earnings"
+        [value]="money(e.totalGross)"
+        icon="payments"
+        iconColor="#1e3a5f">
+      </app-stat-card>
+      <app-stat-card
+        [label]="commissionLabel()"
+        [value]="money(e.commission)"
+        icon="percent"
+        iconColor="#a15c07">
+      </app-stat-card>
+      <app-stat-card
+        label="Net payout"
+        [value]="money(e.netPayout)"
+        icon="account_balance_wallet"
+        iconColor="#1b5e20">
+      </app-stat-card>
+      <app-stat-card
+        label="Completed trips"
+        [value]="e.tripCount"
+        icon="local_taxi"
+        iconColor="#4a148c">
+      </app-stat-card>
+    </div>
+
+    <mat-card class="breakdown-card">
+      <h2>Trip breakdown</h2>
+
+      @if (e.lines.length === 0) {
+        <div class="dh-empty-state">
+          <mat-icon>receipt_long</mat-icon>
+          <p>No completed trips in this period yet.</p>
+        </div>
+      } @else {
+        <div class="table-wrapper">
+          <table mat-table [dataSource]="e.lines" class="dh-full-width">
+            <ng-container matColumnDef="completedAt">
+              <th mat-header-cell *matHeaderCellDef>Completed</th>
+              <td mat-cell *matCellDef="let line">{{ formatTimestamp(line.completedAt) }}</td>
+            </ng-container>
+
+            <ng-container matColumnDef="route">
+              <th mat-header-cell *matHeaderCellDef>Route</th>
+              <td mat-cell *matCellDef="let line" class="route-cell">
+                <span>{{ line.pickupAddress }}</span>
+                <mat-icon>arrow_forward</mat-icon>
+                <span>{{ line.dropoffAddress }}</span>
+              </td>
+            </ng-container>
+
+            <ng-container matColumnDef="distance">
+              <th mat-header-cell *matHeaderCellDef>Distance</th>
+              <td mat-cell *matCellDef="let line">
+                {{ line.distanceKm ? (line.distanceKm.toFixed(1) + ' km') : '—' }}
+              </td>
+            </ng-container>
+
+            <ng-container matColumnDef="surge">
+              <th mat-header-cell *matHeaderCellDef>Surge</th>
+              <td mat-cell *matCellDef="let line">{{ surge(line.surgeMultiplier) }}</td>
+            </ng-container>
+
+            <ng-container matColumnDef="fare">
+              <th mat-header-cell *matHeaderCellDef>Fare</th>
+              <td mat-cell *matCellDef="let line" class="fare-cell">{{ money(line.finalFare) }}</td>
+            </ng-container>
+
+            <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+          </table>
+        </div>
+      }
+    </mat-card>
+  }
+</div>

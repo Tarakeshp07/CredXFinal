@@ -33,6 +33,9 @@ public interface DriverProfileRepository extends JpaRepository<DriverProfile, Lo
     @Query("select d from DriverProfile d where d.user.id = :userId")
     Optional<DriverProfile> findByUserIdForUpdate(@Param("userId") Long userId);
 
+    /** Supply signal for SurgePricingService. Unambiguous despite findByStatus being overloaded. */
+    long countByStatus(DriverStatus status);
+
     Page<DriverProfile> findByStatus(DriverStatus status, Pageable pageable);
 
     // Non-paginated overload used internally (e.g. dispatch logic) — no

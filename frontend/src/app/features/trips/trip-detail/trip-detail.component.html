@@ -70,6 +70,11 @@
               Estimate: {{ t.fareEstimate ? ('$' + t.fareEstimate.toFixed(2)) : '—' }}
               @if (t.finalFare) { &middot; Final: ${{ t.finalFare.toFixed(2) }} }
             </p>
+            @if (t.surgeMultiplier && t.surgeMultiplier > 1) {
+              <!-- Shows WHY this fare was what it was; the multiplier is frozen
+                   at request time, so it stays accurate for completed trips. -->
+              <p class="surge-note">Included a {{ t.surgeMultiplier.toFixed(1) }}&times; surge multiplier</p>
+            }
           </div>
         </div>
         @if (t.distanceKm) {

@@ -12,7 +12,14 @@ export interface AuthResponse {
   token: string;
   tokenType: string;
   expiresInMs: number;
+  /** Opaque, revocable, single-use. Rotated on every refresh. */
+  refreshToken: string;
+  refreshExpiresInMs: number;
   user: User;
+}
+
+export interface RefreshTokenRequest {
+  refreshToken: string;
 }
 
 export interface LoginRequest {

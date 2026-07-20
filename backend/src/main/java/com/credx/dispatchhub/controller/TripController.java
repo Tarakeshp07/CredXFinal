@@ -9,19 +9,25 @@ import com.credx.dispatchhub.dto.request.TripRequest;
 import com.credx.dispatchhub.dto.response.FareEstimateResponse;
 import com.credx.dispatchhub.dto.response.PageResponse;
 import com.credx.dispatchhub.dto.response.ReviewResponse;
+import com.credx.dispatchhub.dto.response.StreamTicketResponse;
 import com.credx.dispatchhub.dto.response.TripResponse;
 import com.credx.dispatchhub.enums.TripStatus;
 import com.credx.dispatchhub.security.CurrentUser;
 import com.credx.dispatchhub.service.ReviewService;
 import com.credx.dispatchhub.service.TripService;
+import com.credx.dispatchhub.sse.SseEmitterRegistry;
+import com.credx.dispatchhub.sse.StreamTicketService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/trips")
@@ -31,6 +37,8 @@ public class TripController {
     private final TripService tripService;
     private final ReviewService reviewService;
     private final CurrentUser currentUser;
+    private final StreamTicketService streamTicketService;
+    private final SseEmitterRegistry sseRegistry;
 
     @PostMapping
     @PreAuthorize("hasRole('RIDER')")
@@ -70,6 +78,69 @@ public class TripController {
     public ResponseEntity<PageResponse<TripResponse>> getAvailableRequests(
             @PageableDefault(size = 20, sort = "requestedAt") Pageable pageable) {
         return ResponseEntity.ok(PageResponse.of(tripService.listAvailableRequests(pageable)));
+    }
+
+    // --- real-time streaming -------------------------------------------------
+
+    /**
+     * Mints a one-time ticket for this trip's event stream.
+     *
+     * <p>Ordinary authenticated request, so it runs the same @PreAuthorize and
+     * the same ownership check as getTrip. Authorization happens HERE, not on
+     * the stream endpoint - the stream is never opened for a caller who was not
+     * already entitled to read the trip.
+     */
+    @PostMapping("/{id}/stream-ticket")
+    @PreAuthorize("hasAnyRole('RIDER', 'DRIVER', 'ADMIN')")
+    public ResponseEntity<StreamTicketResponse> tripStreamTicket(@PathVariable Long id) {
+        tripService.getTripById(id, currentUser.id(), currentUser.role());
+
+        return ResponseEntity.ok(StreamTicketResponse.builder()
+                .ticket(streamTicketService.issue(currentUser.id(), SseEmitterRegistry.tripTopic(id)))
+                .expiresInMs(streamTicketService.getTicketTtlMs())
+                .build());
+    }
+
+    /** Same, for the driver-facing open-request pool. */
+    @PostMapping("/stream-ticket")
+    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
+    public ResponseEntity<StreamTicketResponse> poolStreamTicket() {
+        return ResponseEntity.ok(StreamTicketResponse.builder()
+                .ticket(streamTicketService.issue(currentUser.id(), SseEmitterRegistry.POOL_TOPIC))
+                .expiresInMs(streamTicketService.getTicketTtlMs())
+                .build());
+    }
+
+    /**
+     * Live trip status stream. Authorized by the ticket alone - EventSource
+     * cannot set an Authorization header - which is why SecurityConfig permits
+     * this path and why consume() throws before any emitter is created.
+     */
+    @GetMapping(value = "/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> streamTrip(@PathVariable Long id,
+                                                 @RequestParam String ticket) {
+        String topic = SseEmitterRegistry.tripTopic(id);
+        streamTicketService.consume(ticket, topic);
+
+        return sseResponse(sseRegistry.subscribe(topic));
+    }
+
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> streamPool(@RequestParam String ticket) {
+        streamTicketService.consume(ticket, SseEmitterRegistry.POOL_TOPIC);
+
+        return sseResponse(sseRegistry.subscribe(SseEmitterRegistry.POOL_TOPIC));
+    }
+
+    private ResponseEntity<SseEmitter> sseResponse(SseEmitter emitter) {
+        return ResponseEntity.ok()
+                // X-Accel-Buffering tells nginx not to buffer this response.
+                // Belt-and-braces alongside `proxy_buffering off` in nginx.conf:
+                // with buffering on, events arrive in delayed bursts and the
+                // feature looks broken for reasons that are not in this code.
+                .header("X-Accel-Buffering", "no")
+                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                .body(emitter);
     }
 
     @GetMapping("/driver/{driverProfileId}")

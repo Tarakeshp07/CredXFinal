@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, interval, startWith, switchMap } from 'rxjs';
+import { EMPTY, catchError, distinctUntilChanged, interval, map, startWith, switchMap } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
@@ -11,6 +11,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { TripService } from '../../../core/services/trip.service';
 import { DriverService } from '../../../core/services/driver.service';
+import { TripStreamService } from '../../../core/services/trip-stream.service';
 import { Trip } from '../../../core/models/trip.model';
 import { ApiErrorResponse } from '../../../core/models/dashboard.model';
 import { formatTripTimestamp } from '../../../core/utils/date-format.util';
@@ -21,15 +22,14 @@ const REQUESTS_PAGE_SIZE = 20;
 /**
  * Driver-facing "incoming trip request" page.
  *
- * Polls the open-request pool (GET /api/trips/available) on an interval while
- * the driver is AVAILABLE, renders each REQUESTED trip as an actionable card,
- * and lets the driver Accept (POST /api/trips/{id}/accept). Ignored requests
- * drop off on the next poll. If the driver is not AVAILABLE the empty-state
- * card is shown and no request polling happens.
+ * Renders the open-request pool (GET /api/trips/available) as actionable cards
+ * and lets the driver Accept (POST /api/trips/{id}/accept). If the driver is
+ * not AVAILABLE the empty-state card is shown and no pool data is loaded.
  *
- * TODO: swap the interval poll for a WebSocket/SSE push channel once the
- * backend exposes one (shared TODO with TripDetailComponent). The signal-based
- * state below is what a push implementation would update instead.
+ * Freshness comes from two sources: an SSE subscription to the pool topic,
+ * which pushes the moment any trip enters or leaves REQUESTED, plus a slower
+ * availability poll, because the driver's own status can change from the
+ * toolbar toggle or from the server completing a trip.
  */
 @Component({
   selector: 'app-incoming-request',
@@ -40,6 +40,7 @@ const REQUESTS_PAGE_SIZE = 20;
 })
 export class IncomingRequestComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly tripStream = inject(TripStreamService);
 
   readonly loading = signal(true);
   readonly available = signal(false);
@@ -58,38 +59,66 @@ export class IncomingRequestComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    // Each tick: re-read availability, then fetch the open-request pool only
-    // while AVAILABLE. Re-reading the profile keeps the page reactive if the
-    // driver toggles availability elsewhere.
+    // Availability poll. catchError is INSIDE the pipe so a transient failure
+    // skips one tick rather than killing the stream for the page's lifetime -
+    // which is what an error handler on the outer subscribe would do.
     interval(environment.pollingIntervalMs)
       .pipe(
         startWith(0),
-        switchMap(() => this.driverService.getMyDriverProfile()),
-        switchMap((profile) => {
-          const isAvailable = profile.status === 'AVAILABLE';
-          this.available.set(isAvailable);
-          if (!isAvailable) {
-            // Offline / on a trip: clear the list, stop request polling for
-            // this tick, and settle the initial spinner.
-            this.requests.set([]);
-            this.loading.set(false);
-            return EMPTY;
-          }
-          return this.tripService.getAvailableRequests(0, REQUESTS_PAGE_SIZE);
-        }),
+        switchMap(() =>
+          this.driverService.getMyDriverProfile().pipe(
+            catchError(() => {
+              this.error.set('Unable to load your driver profile.');
+              this.loading.set(false);
+              return EMPTY;
+            })
+          )
+        ),
+        map((profile) => profile.status === 'AVAILABLE'),
+        distinctUntilChanged(),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe({
-        next: (page) => {
-          this.requests.set(page.content);
-          this.error.set(null);
+      .subscribe((isAvailable) => {
+        this.available.set(isAvailable);
+        if (!isAvailable) {
+          // Offline / on a trip: nothing in the pool is actionable.
+          this.requests.set([]);
           this.loading.set(false);
-        },
-        error: () => {
-          this.error.set('Unable to load incoming requests.');
-          this.loading.set(false);
+          return;
         }
+        this.refreshRequests();
       });
+
+    if (environment.useSse) {
+      // Any pool change re-reads the list rather than trying to patch it
+      // locally: the event tells us something moved, and a re-read is both
+      // simpler and immune to drift from a missed event.
+      this.tripStream
+        .streamAvailableRequests()
+        .pipe(
+          catchError(() => EMPTY),
+          takeUntilDestroyed(this.destroyRef)
+        )
+        .subscribe(() => {
+          if (this.available()) {
+            this.refreshRequests();
+          }
+        });
+    }
+  }
+
+  private refreshRequests(): void {
+    this.tripService.getAvailableRequests(0, REQUESTS_PAGE_SIZE).subscribe({
+      next: (page) => {
+        this.requests.set(page.content);
+        this.error.set(null);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.error.set('Unable to load incoming requests.');
+        this.loading.set(false);
+      }
+    });
   }
 
   accept(trip: Trip): void {

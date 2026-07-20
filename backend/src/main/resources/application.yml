@@ -22,6 +22,13 @@ spring:
           time_zone: UTC
     open-in-view: false
 
+  mvc:
+    async:
+      # Required for SSE. Spring's own async timeout would otherwise abort the
+      # emitter before SseEmitter's timeout ever applies, and streams would die
+      # after ~30s for no visible reason.
+      request-timeout: -1
+
   jackson:
     default-property-inclusion: non_null
     serialization:
@@ -30,15 +37,46 @@ spring:
 dispatchhub:
   jwt:
     secret: ${JWT_SECRET:dGhpc2lzYXRlc3RzZWNyZXRrZXlmb3JkaXNwYXRjaGh1YmRldmVsb3BtZW50b25seQ==}
-    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+    # 15 minutes. Short on purpose: the access token is stateless and cannot be
+    # revoked, so its lifetime IS its blast radius. Sessions stay long-lived
+    # through the revocable refresh token below.
+    expiration-ms: ${JWT_EXPIRATION_MS:900000}
     issuer: ${JWT_ISSUER:dispatchhub-api}
+  refresh:
+    expiration-ms: ${REFRESH_EXPIRATION_MS:604800000}   # 7 days
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
   fare:
+    # NOTE: these need no ${...} placeholders. FareProperties is a
+    # @ConfigurationProperties bean, so Spring's relaxed binding already lets
+    # DISPATCHHUB_FARE_BASE_FARE=3.00 override from the environment.
     base-fare: 2.50
     per-km-rate: 1.20
     per-minute-rate: 0.25
+    # Fallback used when dynamic surge is disabled.
     surge-multiplier: 1.0
+    surge-dynamic-enabled: true
+    surge-min: 1.0
+    surge-max: 2.0
+    surge-recompute-seconds: 30
+  geocoding:
+    # "local" keeps the stack fully offline-capable; "nominatim" opts into
+    # OpenStreetMap lookups.
+    provider: ${GEOCODING_PROVIDER:local}
+    base-url: ${GEOCODING_BASE_URL:https://nominatim.openstreetmap.org}
+    user-agent: ${GEOCODING_USER_AGENT:DispatchHub/0.1 (dispatchhub demo)}
+    connect-timeout-ms: ${GEOCODING_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${GEOCODING_READ_TIMEOUT_MS:3000}
+    cache-max-entries: ${GEOCODING_CACHE_MAX:1000}
+    fallback-center-lat: ${GEOCODING_CENTER_LAT:37.7749}
+    fallback-center-lng: ${GEOCODING_CENTER_LNG:-122.4194}
+  payout:
+    commission-rate: ${PAYOUT_COMMISSION_RATE:0.20}
+  sse:
+    enabled: ${SSE_ENABLED:true}
+    timeout-ms: ${SSE_TIMEOUT_MS:300000}
+    heartbeat-ms: ${SSE_HEARTBEAT_MS:20000}
+    ticket-ttl-ms: ${SSE_TICKET_TTL_MS:30000}
   ratelimit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     capacity: ${RATE_LIMIT_CAPACITY:5}

@@ -44,6 +44,22 @@ export const routes: Routes = [
           import('./features/drivers/driver-list/driver-list.component').then((m) => m.DriverListComponent)
       },
       {
+        // A driver's own earnings - the component resolves their profile id
+        // rather than taking one from the URL.
+        path: 'earnings',
+        canActivate: [roleGuard(['DRIVER', 'ADMIN'])],
+        loadComponent: () =>
+          import('./features/drivers/earnings/driver-earnings.component').then((m) => m.DriverEarningsComponent)
+      },
+      {
+        // Admin view of a specific driver. Declared after 'drivers' so the
+        // literal path still wins.
+        path: 'drivers/:id/earnings',
+        canActivate: [roleGuard(['ADMIN'])],
+        loadComponent: () =>
+          import('./features/drivers/earnings/driver-earnings.component').then((m) => m.DriverEarningsComponent)
+      },
+      {
         path: 'request-ride',
         canActivate: [roleGuard(['RIDER'])],
         loadComponent: () =>

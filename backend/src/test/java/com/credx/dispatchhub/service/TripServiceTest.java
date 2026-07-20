@@ -14,6 +14,7 @@ import com.credx.dispatchhub.exception.ResourceNotFoundException;
 import com.credx.dispatchhub.repository.DriverProfileRepository;
 import com.credx.dispatchhub.repository.TripRepository;
 import com.credx.dispatchhub.repository.UserRepository;
+import com.credx.dispatchhub.sse.SseEmitterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,10 @@ class TripServiceTest {
     @Mock private DriverProfileRepository driverProfileRepository;
     @Mock private UserRepository userRepository;
     @Mock private FareEstimationService fareEstimationService;
+    // Mocked rather than verified: these unit tests are about transition rules.
+    // The real publish-after-commit behaviour needs a transaction, so it is
+    // covered by the integration suite instead.
+    @Mock private SseEmitterRegistry sseRegistry;
 
     @InjectMocks private TripService tripService;
 

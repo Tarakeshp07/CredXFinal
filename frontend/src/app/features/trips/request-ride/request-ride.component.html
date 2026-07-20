@@ -10,25 +10,45 @@
           <mat-label>Pickup address</mat-label>
           <input matInput formControlName="pickupAddress" placeholder="1 Market St, San Francisco, CA" />
           <mat-icon matPrefix>my_location</mat-icon>
+          @if (pickupResolving()) {
+            <mat-spinner diameter="16" matSuffix></mat-spinner>
+          }
           @if (form.controls.pickupAddress.hasError('required') && form.controls.pickupAddress.touched) {
             <mat-error>Pickup address is required</mat-error>
           }
         </mat-form-field>
 
+        @if (pickupCoords(); as pickup) {
+          <p class="resolved-address">
+            <mat-icon>check_circle</mat-icon>
+            {{ pickup.formattedAddress }}
+          </p>
+        }
+
         <mat-form-field appearance="outline" class="dh-full-width">
           <mat-label>Dropoff address</mat-label>
           <input matInput formControlName="dropoffAddress" placeholder="Ferry Building, San Francisco, CA" />
           <mat-icon matPrefix>flag</mat-icon>
+          @if (dropoffResolving()) {
+            <mat-spinner diameter="16" matSuffix></mat-spinner>
+          }
           @if (form.controls.dropoffAddress.hasError('required') && form.controls.dropoffAddress.touched) {
             <mat-error>Dropoff address is required</mat-error>
           }
         </mat-form-field>
 
+        @if (dropoffCoords(); as dropoff) {
+          <p class="resolved-address">
+            <mat-icon>check_circle</mat-icon>
+            {{ dropoff.formattedAddress }}
+          </p>
+        }
+
         @if (submitError()) {
           <p class="error-text">{{ submitError() }}</p>
         }
 
-        <button mat-flat-button color="primary" type="submit" class="dh-full-width submit-btn" [disabled]="submitting()">
+        <button mat-flat-button color="primary" type="submit" class="dh-full-width submit-btn" [disabled]="!canSubmit()">
           @if (submitting()) {
             <mat-spinner diameter="20"></mat-spinner>
           } @else {
@@ -48,12 +68,23 @@
       @if (fareEstimate(); as estimate) {
         <div class="fare-amount">${{ estimate.estimatedFare.toFixed(2) }}</div>
         <p class="fare-meta">{{ estimate.distanceKm.toFixed(1) }} km &middot; ~{{ estimate.estimatedDurationMinutes.toFixed(0) }} min</p>
+        @if (estimate.surgeMultiplier && estimate.surgeMultiplier > 1) {
+          <!-- Surcharges the rider cannot see are surcharges they cannot trust. -->
+          <span class="surge-badge">
+            <mat-icon>trending_up</mat-icon>
+            {{ estimate.surgeMultiplier.toFixed(1) }}&times; surge &mdash; high demand right now
+          </span>
+        }
       } @else if (estimateError()) {
         <p class="error-text">Estimate unavailable right now.</p>
-      } @else {
+      } @else if (estimating()) {
         <div class="dh-loading-state">
           <mat-spinner diameter="28"></mat-spinner>
         </div>
+      } @else {
+        <!-- There is genuinely nothing to estimate until both ends resolve, so
+             say that rather than spinning indefinitely. -->
+        <p class="fare-placeholder">Enter a pickup and dropoff address to see a fare.</p>
       }
       <p class="fare-disclaimer">Final fare may vary based on route, traffic, and wait time.</p>
     </mat-card>

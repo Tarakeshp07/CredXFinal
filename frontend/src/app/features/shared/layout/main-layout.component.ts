@@ -81,7 +81,10 @@ export class MainLayoutComponent {
     }
 
     if (role === 'DRIVER') {
-      links.push({ label: 'Incoming requests', path: '/incoming-requests', icon: 'notifications_active' });
+      links.push(
+        { label: 'Incoming requests', path: '/incoming-requests', icon: 'notifications_active' },
+        { label: 'Earnings', path: '/earnings', icon: 'account_balance_wallet' }
+      );
     }
 
     return links;

@@ -1,10 +1,10 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, catchError, debounceTime, distinctUntilChanged, startWith, switchMap, tap } from 'rxjs';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { EMPTY, catchError, debounceTime, distinctUntilChanged, filter, switchMap, tap } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -14,25 +14,11 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { TripService } from '../../../core/services/trip.service';
 import { FareEstimateResponse } from '../../../core/models/trip.model';
+import { GeocodeResult } from '../../../core/models/geocode.model';
 import { ApiErrorResponse } from '../../../core/models/dashboard.model';
 
-/**
- * NOTE: pickup/dropoff coordinates here are hardcoded placeholders. A real
- * implementation would geocode the typed addresses (e.g. via a maps
- * provider's Places/Geocoding API) to get lat/lng - out of scope for this
- * challenge, so we just use fixed San Francisco coordinates so the fare
- * estimate + trip request endpoints have something valid to work with.
- *
- * Because the coordinates are fixed, the re-fetched estimate currently resolves
- * to the same amount every time. The stream below is still wired up correctly so
- * that swapping these constants for geocoded values makes the preview live with
- * no further changes.
- */
-const PLACEHOLDER_PICKUP = { lat: 37.7749, lng: -122.4194 };
-const PLACEHOLDER_DROPOFF = { lat: 37.7849, lng: -122.4094 };
-
-/** Delay before a keystroke triggers a re-estimate. */
-const ESTIMATE_DEBOUNCE_MS = 300;
+/** Delay before a keystroke triggers a geocode lookup. */
+const GEOCODE_DEBOUNCE_MS = 400;
 
 @Component({
   selector: 'app-request-ride',
@@ -63,22 +49,81 @@ export class RequestRideComponent implements OnInit {
     dropoffAddress: ['', [Validators.required]]
   });
 
+  // Coordinates come from the geocoder now. Previously these were two hardcoded
+  // San Francisco constants, which meant the fare estimate was identical no
+  // matter what the rider typed.
+  readonly pickupCoords = signal<GeocodeResult | null>(null);
+  readonly dropoffCoords = signal<GeocodeResult | null>(null);
+  readonly pickupResolving = signal(false);
+  readonly dropoffResolving = signal(false);
+
   readonly fareEstimate = signal<FareEstimateResponse | null>(null);
   readonly estimating = signal(false);
   readonly estimateError = signal(false);
   readonly submitting = signal(false);
   readonly submitError = signal<string | null>(null);
 
+  /** Both endpoints must be resolved before a trip can be requested. */
+  readonly canSubmit = computed(
+    () => this.pickupCoords() !== null && this.dropoffCoords() !== null && !this.submitting()
+  );
+
   ngOnInit(): void {
-    // Live preview: re-estimate whenever the rider edits either address.
-    // startWith drives the initial on-load estimate through the same path, so
-    // there is only one place that sets fareEstimate.
-    this.form.valueChanges
+    this.wireGeocoding(this.form.controls.pickupAddress, this.pickupCoords, this.pickupResolving);
+    this.wireGeocoding(this.form.controls.dropoffAddress, this.dropoffCoords, this.dropoffResolving);
+    this.wireFareEstimate();
+  }
+
+  /**
+   * Debounced address -> coordinates lookup for one field.
+   *
+   * catchError sits INSIDE switchMap so a failed lookup completes only the
+   * inner observable. Outside, a single error would kill the outer
+   * valueChanges stream and the field would stop resolving for good.
+   */
+  private wireGeocoding(
+    control: FormControl<string | null>,
+    coords: ReturnType<typeof signal<GeocodeResult | null>>,
+    resolving: ReturnType<typeof signal<boolean>>
+  ): void {
+    control.valueChanges
       .pipe(
-        startWith(this.form.getRawValue()),
-        debounceTime(ESTIMATE_DEBOUNCE_MS),
-        distinctUntilChanged(
-          (a, b) => a.pickupAddress === b.pickupAddress && a.dropoffAddress === b.dropoffAddress
+        debounceTime(GEOCODE_DEBOUNCE_MS),
+        distinctUntilChanged(),
+        tap(() => {
+          // Clear immediately: stale coordinates paired with a newly typed
+          // address is the one state that could book the wrong trip.
+          coords.set(null);
+          resolving.set(false);
+        }),
+        filter((address): address is string => !!address && address.trim().length >= 3),
+        tap(() => resolving.set(true)),
+        switchMap((address) =>
+          this.tripService.geocode(address).pipe(
+            catchError(() => {
+              resolving.set(false);
+              return EMPTY;
+            })
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((result) => {
+        coords.set(result);
+        resolving.set(false);
+      });
+  }
+
+  /**
+   * Re-estimates whenever either resolved coordinate changes - driven off the
+   * coordinate signals rather than raw form input, so the estimate reflects
+   * where the rider is actually going.
+   */
+  private wireFareEstimate(): void {
+    toObservable(computed(() => ({ pickup: this.pickupCoords(), dropoff: this.dropoffCoords() })))
+      .pipe(
+        filter((c): c is { pickup: GeocodeResult; dropoff: GeocodeResult } =>
+          c.pickup !== null && c.dropoff !== null
         ),
         tap(() => {
           this.estimating.set(true);
@@ -86,19 +131,15 @@ export class RequestRideComponent implements OnInit {
         }),
         // switchMap cancels an in-flight estimate when a newer edit arrives, so
         // a slow early response can never overwrite a newer one.
-        switchMap(() =>
+        switchMap(({ pickup, dropoff }) =>
           this.tripService
             .estimateFare({
-              pickupLat: PLACEHOLDER_PICKUP.lat,
-              pickupLng: PLACEHOLDER_PICKUP.lng,
-              dropoffLat: PLACEHOLDER_DROPOFF.lat,
-              dropoffLng: PLACEHOLDER_DROPOFF.lng
+              pickupLat: pickup.lat,
+              pickupLng: pickup.lng,
+              dropoffLat: dropoff.lat,
+              dropoffLng: dropoff.lng
             })
             .pipe(
-              // catchError sits INSIDE switchMap: a failed estimate completes
-              // the inner observable only. Placed outside, one error would kill
-              // the outer valueChanges stream and freeze the preview for good -
-              // the exact bug we are fixing.
               catchError(() => {
                 this.estimating.set(false);
                 this.estimateError.set(true);
@@ -120,6 +161,15 @@ export class RequestRideComponent implements OnInit {
       return;
     }
 
+    const pickup = this.pickupCoords();
+    const dropoff = this.dropoffCoords();
+    // Guard rather than fall back to placeholder coordinates: booking a trip to
+    // the wrong place is worse than refusing to book one.
+    if (!pickup || !dropoff) {
+      this.submitError.set('Waiting for both addresses to resolve.');
+      return;
+    }
+
     this.submitting.set(true);
     this.submitError.set(null);
 
@@ -127,11 +177,11 @@ export class RequestRideComponent implements OnInit {
 
     this.tripService
       .requestTrip({
-        pickupLat: PLACEHOLDER_PICKUP.lat,
-        pickupLng: PLACEHOLDER_PICKUP.lng,
+        pickupLat: pickup.lat,
+        pickupLng: pickup.lng,
         pickupAddress: raw.pickupAddress!,
-        dropoffLat: PLACEHOLDER_DROPOFF.lat,
-        dropoffLng: PLACEHOLDER_DROPOFF.lng,
+        dropoffLat: dropoff.lat,
+        dropoffLng: dropoff.lng,
         dropoffAddress: raw.dropoffAddress!
       })
       .subscribe({

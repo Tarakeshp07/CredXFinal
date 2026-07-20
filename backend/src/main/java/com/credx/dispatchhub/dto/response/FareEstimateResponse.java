@@ -15,4 +15,11 @@ public class FareEstimateResponse {
     private BigDecimal estimatedFare;
     private double distanceKm;
     private double estimatedDurationMinutes;
+
+    /**
+     * The multiplier actually applied to estimatedFare. Returned so the client
+     * can show a surge badge - pricing the rider cannot see is pricing they
+     * cannot trust.
+     */
+    private BigDecimal surgeMultiplier;
 }

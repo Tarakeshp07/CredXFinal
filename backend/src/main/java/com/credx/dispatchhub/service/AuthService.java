@@ -11,6 +11,7 @@ import com.credx.dispatchhub.enums.DriverStatus;
 import com.credx.dispatchhub.enums.UserRole;
 import com.credx.dispatchhub.exception.DuplicateResourceException;
 import com.credx.dispatchhub.exception.InvalidCredentialsException;
+import com.credx.dispatchhub.exception.InvalidRefreshTokenException;
 import com.credx.dispatchhub.repository.DriverProfileRepository;
 import com.credx.dispatchhub.repository.RiderProfileRepository;
 import com.credx.dispatchhub.repository.UserRepository;
@@ -29,6 +30,7 @@ public class AuthService {
     private final RiderProfileRepository riderProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
@@ -63,16 +65,12 @@ public class AuthService {
             riderProfileRepository.save(riderProfile);
         }
 
-        String token = jwtService.generateToken(user.getId(), user.getEmail(), user.getRole().name());
-        return AuthResponse.builder()
-                .token(token)
-                .tokenType("Bearer")
-                .expiresInMs(jwtService.getExpirationMs())
-                .user(toUserResponse(user))
-                .build();
+        return buildAuthResponse(user);
     }
 
-    @Transactional(readOnly = true)
+    // NOTE: was @Transactional(readOnly = true). Issuing a refresh token writes
+    // a row, so a read-only transaction fails at flush time.
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByEmail(request.email())
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password"));
@@ -85,11 +83,46 @@ public class AuthService {
             throw new InvalidCredentialsException("This account has been disabled");
         }
 
-        String token = jwtService.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+        return buildAuthResponse(user);
+    }
+
+    /**
+     * Exchanges a refresh token for a fresh access token plus a rotated refresh
+     * token. The old refresh token is dead the moment this succeeds.
+     */
+    // noRollbackFor must be repeated here, not just on RefreshTokenService.rotate:
+    // both join one physical transaction, and the OUTER boundary decides whether
+    // it rolls back. Without this, reuse detection's family revocation is undone
+    // by the exception that reports the reuse.
+    @Transactional(noRollbackFor = InvalidRefreshTokenException.class)
+    public AuthResponse refresh(String rawRefreshToken) {
+        RefreshTokenService.RotationResult result = refreshTokenService.rotate(rawRefreshToken);
+        User user = result.user();
+
         return AuthResponse.builder()
-                .token(token)
+                .token(jwtService.generateToken(user.getId(), user.getEmail(), user.getRole().name()))
                 .tokenType("Bearer")
                 .expiresInMs(jwtService.getExpirationMs())
+                .refreshToken(result.token().rawToken())
+                .refreshExpiresInMs(refreshTokenService.getExpirationMs())
+                .user(toUserResponse(user))
+                .build();
+    }
+
+    @Transactional
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revoke(rawRefreshToken);
+    }
+
+    private AuthResponse buildAuthResponse(User user) {
+        RefreshTokenService.IssuedToken refreshToken = refreshTokenService.issue(user);
+
+        return AuthResponse.builder()
+                .token(jwtService.generateToken(user.getId(), user.getEmail(), user.getRole().name()))
+                .tokenType("Bearer")
+                .expiresInMs(jwtService.getExpirationMs())
+                .refreshToken(refreshToken.rawToken())
+                .refreshExpiresInMs(refreshTokenService.getExpirationMs())
                 .user(toUserResponse(user))
                 .build();
     }
