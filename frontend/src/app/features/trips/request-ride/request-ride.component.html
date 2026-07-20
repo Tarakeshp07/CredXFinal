@@ -19,6 +19,9 @@
           <mat-label>Dropoff address</mat-label>
           <input matInput formControlName="dropoffAddress" placeholder="Ferry Building, San Francisco, CA" />
           <mat-icon matPrefix>flag</mat-icon>
+          @if (form.controls.dropoffAddress.hasError('required') && form.controls.dropoffAddress.touched) {
+            <mat-error>Dropoff address is required</mat-error>
+          }
         </mat-form-field>
 
         @if (submitError()) {
@@ -35,11 +38,18 @@
       </form>
     </mat-card>
 
-    <mat-card class="fare-card">
-      <h2>Fare estimate</h2>
+    <mat-card class="fare-card" [class.fare-card--updating]="estimating()">
+      <h2>
+        Fare estimate
+        @if (estimating() && fareEstimate()) {
+          <mat-spinner diameter="16" class="fare-inline-spinner"></mat-spinner>
+        }
+      </h2>
       @if (fareEstimate(); as estimate) {
         <div class="fare-amount">${{ estimate.estimatedFare.toFixed(2) }}</div>
         <p class="fare-meta">{{ estimate.distanceKm.toFixed(1) }} km &middot; ~{{ estimate.estimatedDurationMinutes.toFixed(0) }} min</p>
+      } @else if (estimateError()) {
+        <p class="error-text">Estimate unavailable right now.</p>
       } @else {
         <div class="dh-loading-state">
           <mat-spinner diameter="28"></mat-spinner>
