@@ -18,4 +18,8 @@ public class CurrentUser {
     public Long id() {
         return get().getId();
     }
+
+    public String role() {
+        return get().getRole();
+    }
 }

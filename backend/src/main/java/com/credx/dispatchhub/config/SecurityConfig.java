@@ -64,10 +64,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/drivers/**").hasAnyRole("ADMIN", "DRIVER")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // Trip endpoints are intentionally left open to any authenticated
-                        // user at the security-filter level; fine-grained ownership checks
-                        // (rider owns this trip / driver assigned to this trip) are enforced
-                        // in TripController/TripService instead - see the trip endpoints
-                        // below for where that is (and isn't) done consistently.
+                        // user at the security-filter level; per-endpoint role gates
+                        // (@PreAuthorize) plus fine-grained ownership checks (rider owns
+                        // this trip / driver assigned to this trip / ADMIN) are enforced
+                        // in TripController/TripService - see TripService.assertTripParty.
                         .requestMatchers("/api/trips/**").authenticated()
                         .requestMatchers("/api/riders/**").authenticated()
                         .anyRequest().authenticated())

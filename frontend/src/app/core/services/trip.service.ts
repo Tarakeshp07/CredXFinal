@@ -46,6 +46,13 @@ export class TripService {
     return this.http.get<Trip>(`${this.baseUrl}/${id}`);
   }
 
+  // Open trip requests a driver may accept (REQUESTED, unassigned). Backs the
+  // incoming-requests page poll.
+  getAvailableRequests(page: number, size: number): Observable<PageResponse<Trip>> {
+    const params = new HttpParams().set('page', page).set('size', size);
+    return this.http.get<PageResponse<Trip>>(`${this.baseUrl}/available`, { params });
+  }
+
   acceptTrip(id: number): Observable<Trip> {
     return this.http.post<Trip>(`${this.baseUrl}/${id}/accept`, {});
   }
