@@ -60,6 +60,16 @@ public class TripController {
         return ResponseEntity.ok(PageResponse.of(tripService.listTripsForRider(currentUser.id(), status, pageable)));
     }
 
+    // Open request pool for drivers: REQUESTED trips not yet assigned. The
+    // incoming-requests page polls this. Literal /available is matched ahead
+    // of the /{id} template by Spring MVC, so no ambiguity with getTrip.
+    @GetMapping("/available")
+    @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
+    public ResponseEntity<PageResponse<TripResponse>> getAvailableRequests(
+            @PageableDefault(size = 20, sort = "requestedAt") Pageable pageable) {
+        return ResponseEntity.ok(PageResponse.of(tripService.listAvailableRequests(pageable)));
+    }
+
     @GetMapping("/driver/{driverProfileId}")
     @PreAuthorize("hasAnyRole('ADMIN', 'DRIVER')")
     public ResponseEntity<PageResponse<TripResponse>> getDriverTrips(

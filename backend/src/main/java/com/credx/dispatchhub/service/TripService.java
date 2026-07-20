@@ -89,6 +89,18 @@ public class TripService {
         return page.map(this::toResponse);
     }
 
+    /**
+     * Lists trips still open for a driver to accept - i.e. in REQUESTED status
+     * with no driver assigned yet. Backs the driver-facing "incoming requests"
+     * page, which polls this on an interval. Any authenticated driver may read
+     * the open-request pool (the accept step itself enforces availability and
+     * the single-assignment race guard).
+     */
+    @Transactional(readOnly = true)
+    public Page<TripResponse> listAvailableRequests(Pageable pageable) {
+        return tripRepository.findByStatus(TripStatus.REQUESTED, pageable).map(this::toResponse);
+    }
+
     @Transactional(readOnly = true)
     public Page<TripResponse> listTripsForRider(Long riderId, TripStatus status, Pageable pageable) {
         Page<Trip> page = (status != null)
