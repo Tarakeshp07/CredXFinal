@@ -19,6 +19,23 @@
     <mat-toolbar color="primary" class="layout-toolbar">
       <span class="spacer"></span>
 
+      @if (isDriver()) {
+        <div class="availability-toggle"
+             [matTooltip]="driverStatus() === 'ON_TRIP'
+               ? 'You are on a trip - availability unlocks when you complete it'
+               : 'Go online to receive ride requests'">
+          <mat-slide-toggle
+            [checked]="isAvailable()"
+            [disabled]="availabilityLocked()"
+            (change)="onAvailabilityToggle($event)">
+            {{ driverStatus() === 'ON_TRIP' ? 'On trip' : (isAvailable() ? 'Available' : 'Offline') }}
+          </mat-slide-toggle>
+        </div>
+        @if (availabilityError(); as err) {
+          <span class="availability-error">{{ err }}</span>
+        }
+      }
+
       @if (currentUser(); as user) {
         <button mat-button [matMenuTriggerFor]="userMenu" class="user-menu-trigger">
           <mat-icon>account_circle</mat-icon>

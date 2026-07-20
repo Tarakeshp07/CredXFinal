@@ -39,6 +39,14 @@ dispatchhub:
     per-km-rate: 1.20
     per-minute-rate: 0.25
     surge-multiplier: 1.0
+  ratelimit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    capacity: ${RATE_LIMIT_CAPACITY:5}
+    refill-period-seconds: ${RATE_LIMIT_REFILL_SECONDS:60}
+  seed:
+    # Seeds demo users on an empty DB. Turn OFF for internet-reachable
+    # deployments - the seeded credentials are public knowledge.
+    enabled: ${DISPATCHHUB_SEED_ENABLED:true}
 
 logging:
   level:

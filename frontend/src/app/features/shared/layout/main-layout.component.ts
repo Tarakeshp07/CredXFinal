@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MatSidenavModule } from '@angular/material/sidenav';
@@ -7,8 +7,12 @@ import { MatListModule } from '@angular/material/list';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatMenuModule } from '@angular/material/menu';
+import { MatSlideToggleModule, MatSlideToggleChange } from '@angular/material/slide-toggle';
+import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { AuthService } from '../../../core/services/auth.service';
+import { DriverService } from '../../../core/services/driver.service';
+import { DriverStatus } from '../../../core/models/driver.model';
 
 interface NavLink {
   label: string;
@@ -29,16 +33,34 @@ interface NavLink {
     MatListModule,
     MatIconModule,
     MatButtonModule,
-    MatMenuModule
+    MatMenuModule,
+    MatSlideToggleModule,
+    MatTooltipModule
   ],
   templateUrl: './main-layout.component.html',
   styleUrl: './main-layout.component.scss'
 })
 export class MainLayoutComponent {
   private readonly authService = inject(AuthService);
+  private readonly driverService = inject(DriverService);
   private readonly router = inject(Router);
 
   readonly currentUser = this.authService.currentUser;
+
+  // Driver availability lives in the toolbar rather than on a page: a driver
+  // needs to flip it from anywhere, and until they are AVAILABLE the backend
+  // rejects every accept with DriverUnavailableException.
+  readonly driverStatus = signal<DriverStatus | null>(null);
+  readonly availabilityPending = signal(false);
+  readonly availabilityError = signal<string | null>(null);
+
+  readonly isDriver = computed(() => this.authService.currentRole() === 'DRIVER');
+  readonly isAvailable = computed(() => this.driverStatus() === 'AVAILABLE');
+  // A driver mid-trip must not be able to flip themselves offline underneath
+  // an active trip - the server owns that transition on completion.
+  readonly availabilityLocked = computed(
+    () => this.driverStatus() === 'ON_TRIP' || this.availabilityPending()
+  );
 
   readonly navLinks = computed<NavLink[]>(() => {
     const role = this.authService.currentRole();
@@ -64,6 +86,36 @@ export class MainLayoutComponent {
 
     return links;
   });
+
+  constructor() {
+    if (this.isDriver()) {
+      this.driverService.getMyDriverProfile().subscribe({
+        next: (profile) => this.driverStatus.set(profile.status),
+        error: () => this.availabilityError.set('Could not load your availability.')
+      });
+    }
+  }
+
+  onAvailabilityToggle(change: MatSlideToggleChange): void {
+    const next: DriverStatus = change.checked ? 'AVAILABLE' : 'OFFLINE';
+    const previous = this.driverStatus();
+
+    this.availabilityPending.set(true);
+    this.availabilityError.set(null);
+
+    this.driverService.updateAvailability({ status: next }).subscribe({
+      next: (profile) => {
+        this.driverStatus.set(profile.status);
+        this.availabilityPending.set(false);
+      },
+      error: () => {
+        // Roll the toggle back so the UI never claims a status the server rejected.
+        this.driverStatus.set(previous);
+        this.availabilityPending.set(false);
+        this.availabilityError.set('Could not update your availability.');
+      }
+    });
+  }
 
   logout(): void {
     this.authService.logout();

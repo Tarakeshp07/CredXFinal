@@ -83,6 +83,42 @@
         }
       </mat-card>
 
+      @if (hasActions()) {
+        <mat-card class="trip-actions-card">
+          <h2>Actions</h2>
+          <div class="trip-actions">
+            @if (canAccept()) {
+              <button mat-flat-button color="primary" [disabled]="actionPending()" (click)="accept()">
+                <mat-icon>how_to_reg</mat-icon> Accept trip
+              </button>
+            }
+            @if (canArrive()) {
+              <button mat-stroked-button [disabled]="actionPending()" (click)="arrive()">
+                <mat-icon>where_to_vote</mat-icon> Mark arrived
+              </button>
+            }
+            @if (canStart()) {
+              <button mat-flat-button color="primary" [disabled]="actionPending()" (click)="start()">
+                <mat-icon>play_arrow</mat-icon> Start trip
+              </button>
+            }
+            @if (canComplete()) {
+              <button mat-flat-button color="primary" [disabled]="actionPending()" (click)="complete()">
+                <mat-icon>check_circle</mat-icon> Complete trip
+              </button>
+            }
+            @if (canCancel()) {
+              <button mat-stroked-button color="warn" [disabled]="actionPending()" (click)="cancel()">
+                <mat-icon>cancel</mat-icon> Cancel trip
+              </button>
+            }
+          </div>
+          @if (actionError(); as err) {
+            <p class="action-error">{{ err }}</p>
+          }
+        </mat-card>
+      }
+
       <mat-card class="timeline-card">
         <h2>Status timeline</h2>
         @if (t.statusHistory.length === 0) {

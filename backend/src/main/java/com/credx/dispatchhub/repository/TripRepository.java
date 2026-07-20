@@ -17,17 +17,18 @@ import java.util.Optional;
 
 public interface TripRepository extends JpaRepository<Trip, Long> {
 
-    // @EntityGraph causes a LEFT JOIN FETCH for rider, driver, and driver.user
-    // in the same SQL statement as the page query, eliminating the N+1 selects
-    // that previously fired in TripService#toResponse() when iterating the page.
-    // The count query that Spring Data issues for pagination is kept separate
-    // (Spring Data's default behaviour) so totalElements / totalPages stay correct.
-    @EntityGraph(attributePaths = {"rider", "driver", "driver.user"})
     /**
      * Loads a trip with a pessimistic write lock (SELECT ... FOR UPDATE) on the
      * trip row. Used by the accept-trip flow so two concurrent accepts of the
      * SAME trip are serialized: the second transaction blocks until the first
      * commits, then re-reads the now non-REQUESTED status and is rejected.
+     *
+     * <p>Deliberately carries NO {@code @EntityGraph}. A fetch graph over the
+     * nullable {@code driver} association emits a LEFT OUTER JOIN, and Postgres
+     * rejects {@code FOR UPDATE} applied to the nullable side of an outer join.
+     * It would also take needless row locks on driver_profiles/users. Callers
+     * are {@code @Transactional}, so the persistence context resolves the lazy
+     * associations that TripService#toResponse touches.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Trip t where t.id = :id")

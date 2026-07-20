@@ -31,6 +31,18 @@
   flex: 1 1 auto;
 }
 
+.availability-toggle {
+  display: flex;
+  align-items: center;
+  margin-right: 16px;
+}
+
+.availability-error {
+  margin-right: 16px;
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
 .user-menu-trigger {
   display: flex;
   align-items: center;

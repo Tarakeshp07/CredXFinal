@@ -83,6 +83,13 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(List.of(allowedOrigins.split(",")));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
+        // Response headers are NOT readable cross-origin unless explicitly
+        // exposed. Without this the browser silently hides Retry-After and the
+        // 429 message loses its countdown.
+        configuration.setExposedHeaders(List.of("Retry-After"));
+        // NOTE: allowCredentials(true) is incompatible with an allowed-origin
+        // of "*" - Spring Security throws at request time. Always configure
+        // CORS_ALLOWED_ORIGINS as an explicit comma-separated list.
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

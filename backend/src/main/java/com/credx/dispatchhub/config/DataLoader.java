@@ -15,6 +15,8 @@ import com.credx.dispatchhub.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +30,14 @@ import java.time.temporal.ChronoUnit;
  * equivalent raw SQL version used in the take-home evaluation setup.
  */
 @Component
+// Seeding is on by default so `docker compose up` yields a stack you can log
+// into. Set DISPATCHHUB_SEED_ENABLED=false for any internet-reachable
+// deployment: the seeded credentials below are public knowledge (they live in
+// this file and in the README), so leaving this on there publishes an admin
+// account. Excluded from the "test" profile because the fixed emails collide
+// with users that @SpringBootTest registers.
+@ConditionalOnProperty(name = "dispatchhub.seed.enabled", havingValue = "true", matchIfMissing = true)
+@Profile("!test")
 @RequiredArgsConstructor
 @Slf4j
 public class DataLoader implements CommandLineRunner {

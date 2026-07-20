@@ -3,6 +3,7 @@ package com.credx.dispatchhub.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import com.credx.dispatchhub.dto.response.ErrorResponse;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -63,6 +64,15 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_IMPLEMENTED, ex.getMessage(), request, null);
     }
 
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ErrorResponse> handleRateLimit(RateLimitExceededException ex, HttpServletRequest request) {
+        // Retry-After is only readable cross-origin because SecurityConfig
+        // adds it to the CORS exposed-headers list.
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(body(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), request, null));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest request) {
         List<ErrorResponse.FieldErrorDetail> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
@@ -100,7 +110,16 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message, HttpServletRequest request,
                                                  List<ErrorResponse.FieldErrorDetail> fieldErrors) {
-        ErrorResponse body = ErrorResponse.builder()
+        return ResponseEntity.status(status).body(body(status, message, request, fieldErrors));
+    }
+
+    /**
+     * Builds the error payload without wrapping it in a ResponseEntity, for
+     * handlers that need to attach extra headers (e.g. Retry-After on 429).
+     */
+    private ErrorResponse body(HttpStatus status, String message, HttpServletRequest request,
+                               List<ErrorResponse.FieldErrorDetail> fieldErrors) {
+        return ErrorResponse.builder()
                 .timestamp(Instant.now())
                 .status(status.value())
                 .error(status.getReasonPhrase())
@@ -108,6 +127,5 @@ public class GlobalExceptionHandler {
                 .path(request.getRequestURI())
                 .fieldErrors(fieldErrors)
                 .build();
-        return ResponseEntity.status(status).body(body);
     }
 }

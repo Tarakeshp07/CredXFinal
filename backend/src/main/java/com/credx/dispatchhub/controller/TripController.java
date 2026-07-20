@@ -1,5 +1,6 @@
 package com.credx.dispatchhub.controller;
 
+import com.credx.dispatchhub.annotation.RateLimited;
 import com.credx.dispatchhub.dto.request.CancelTripRequest;
 import com.credx.dispatchhub.dto.request.CompleteTripRequest;
 import com.credx.dispatchhub.dto.request.FareEstimateRequest;
@@ -33,6 +34,7 @@ public class TripController {
 
     @PostMapping
     @PreAuthorize("hasRole('RIDER')")
+    @RateLimited(key = "trip-request")
     public ResponseEntity<TripResponse> requestTrip(@Valid @RequestBody TripRequest request) {
         TripResponse response = tripService.requestTrip(currentUser.id(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);

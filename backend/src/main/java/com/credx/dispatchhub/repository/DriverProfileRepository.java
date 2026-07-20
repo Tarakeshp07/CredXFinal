@@ -18,16 +18,16 @@ public interface DriverProfileRepository extends JpaRepository<DriverProfile, Lo
 
     Optional<DriverProfile> findByUserId(Long userId);
 
-    // @EntityGraph fetches DriverProfile.user in the same SQL statement as the
-    // page query, eliminating the per-row SELECT that DriverService#toResponse()
-    // previously triggered when calling driver.getUser() on each page element.
-    @EntityGraph(attributePaths = {"user"})
     /**
      * Same lookup as {@link #findByUserId(Long)} but acquires a pessimistic
      * write lock (SELECT ... FOR UPDATE) on the driver row. Used by the
      * accept-trip flow so two concurrent accepts that would assign the same
      * driver are serialized: the second transaction blocks until the first
      * commits, then re-reads the now ON_TRIP status and is correctly rejected.
+     *
+     * <p>No {@code @EntityGraph} here, mirroring
+     * {@link TripRepository#findByIdForUpdate(Long)}: joining under FOR UPDATE
+     * widens the lock beyond the row we mean to serialize on.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from DriverProfile d where d.user.id = :userId")

@@ -8,8 +8,25 @@
   }
 }
 
-.trip-summary-card, .timeline-card {
+.trip-summary-card, .timeline-card, .trip-actions-card {
   padding: 20px;
+}
+
+.trip-actions-card h2 {
+  font-size: 1rem;
+  margin: 0 0 12px;
+}
+
+.trip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.action-error {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: #b3261e;
 }
 
 .summary-header {

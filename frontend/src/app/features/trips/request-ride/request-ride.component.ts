@@ -156,6 +156,15 @@ export class RequestRideComponent implements OnInit {
   private toRiderMessage(err: HttpErrorResponse): string {
     const apiError = err.error as ApiErrorResponse | undefined;
 
+    // 429 first: the server's own message is accurate but reads like an API
+    // error. Retry-After is only readable because SecurityConfig exposes it.
+    if (err.status === 429) {
+      const retryAfter = err.headers.get('Retry-After');
+      return retryAfter
+        ? `You're requesting rides too quickly. Try again in ${retryAfter} seconds.`
+        : `You're requesting rides too quickly. Try again in a moment.`;
+    }
+
     const fieldMessages = apiError?.fieldErrors?.map((fe) => fe.message).filter(Boolean) ?? [];
     if (fieldMessages.length > 0) {
       return fieldMessages.join(' ');

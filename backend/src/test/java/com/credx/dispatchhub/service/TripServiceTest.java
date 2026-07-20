@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -257,6 +259,119 @@ class TripServiceTest {
 
             assertThatThrownBy(() -> tripService.forceCancelTrip(99L, ADMIN_USER_ID))
                     .isInstanceOf(ResourceNotFoundException.class);
+        }
+    }
+
+    // --- state-machine guards ----------------------------------------------
+
+    /**
+     * Exhaustive sweep of the illegal (fromStatus, action) pairs. This is the
+     * regression net for every later change that touches TripService: adding an
+     * SSE publish or a surge stamp must not loosen a transition guard.
+     *
+     * <p>Legal pairs are covered by the integration suite, which drives them
+     * over real HTTP; here we only assert what must be refused.
+     */
+    @Nested
+    @DisplayName("state machine guards")
+    class StateMachineGuards {
+
+        /**
+         * arrive/start/complete resolve the trip via the unlocked findById and
+         * then assert driver ownership (getOwnedTripForDriver). The trip must
+         * therefore already be assigned to DRIVER_USER_ID, or the ownership
+         * check fires before the state guard we are trying to exercise.
+         */
+        private void stubOwnedTrip(TripStatus from) {
+            when(tripRepository.findById(TRIP_ID))
+                    .thenReturn(Optional.of(trip(from, driver(DriverStatus.ON_TRIP))));
+        }
+
+        /** accept is the one driver action that takes a pessimistic lock. */
+        private void stubLockedTrip(TripStatus from) {
+            when(tripRepository.findByIdForUpdate(TRIP_ID))
+                    .thenReturn(Optional.of(trip(from, driver(DriverStatus.ON_TRIP))));
+        }
+
+        @ParameterizedTest(name = "arrive from {0} is rejected")
+        @EnumSource(value = TripStatus.class,
+                names = {"REQUESTED", "ARRIVED", "IN_PROGRESS", "COMPLETED", "CANCELLED"})
+        @DisplayName("arrive is only legal from ACCEPTED")
+        void arriveRejectedFromIllegalStates(TripStatus from) {
+            stubOwnedTrip(from);
+
+            assertThatThrownBy(() -> tripService.markArrived(TRIP_ID, DRIVER_USER_ID))
+                    .isInstanceOf(InvalidTripStateException.class);
+
+            verify(tripRepository, never()).save(any());
+        }
+
+        @ParameterizedTest(name = "start from {0} is rejected")
+        @EnumSource(value = TripStatus.class,
+                names = {"REQUESTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"})
+        @DisplayName("start is only legal from ACCEPTED or ARRIVED")
+        void startRejectedFromIllegalStates(TripStatus from) {
+            stubOwnedTrip(from);
+
+            assertThatThrownBy(() -> tripService.startTrip(TRIP_ID, DRIVER_USER_ID))
+                    .isInstanceOf(InvalidTripStateException.class);
+
+            verify(tripRepository, never()).save(any());
+        }
+
+        @ParameterizedTest(name = "complete from {0} is rejected")
+        @EnumSource(value = TripStatus.class,
+                names = {"REQUESTED", "ACCEPTED", "ARRIVED", "COMPLETED", "CANCELLED"})
+        @DisplayName("complete is only legal from IN_PROGRESS")
+        void completeRejectedFromIllegalStates(TripStatus from) {
+            stubOwnedTrip(from);
+
+            assertThatThrownBy(() -> tripService.completeTrip(TRIP_ID, DRIVER_USER_ID, null))
+                    .isInstanceOf(InvalidTripStateException.class);
+
+            verify(tripRepository, never()).save(any());
+        }
+
+        @ParameterizedTest(name = "accept from {0} is rejected")
+        @EnumSource(value = TripStatus.class,
+                names = {"ACCEPTED", "ARRIVED", "IN_PROGRESS", "COMPLETED", "CANCELLED"})
+        @DisplayName("accept is only legal from REQUESTED")
+        void acceptRejectedFromIllegalStates(TripStatus from) {
+            stubLockedTrip(from);
+
+            assertThatThrownBy(() -> tripService.acceptTrip(TRIP_ID, DRIVER_USER_ID))
+                    .isInstanceOf(InvalidTripStateException.class);
+
+            verify(tripRepository, never()).save(any());
+        }
+
+        @ParameterizedTest(name = "cancel from terminal state {0} is rejected")
+        @EnumSource(value = TripStatus.class, names = {"COMPLETED", "CANCELLED"})
+        @DisplayName("cancel is rejected only from the terminal states")
+        void cancelRejectedFromTerminalStates(TripStatus from) {
+            when(tripRepository.findById(TRIP_ID))
+                    .thenReturn(Optional.of(trip(from, driver(DriverStatus.AVAILABLE))));
+
+            assertThatThrownBy(
+                    () -> tripService.cancelTrip(TRIP_ID, rider().getId(), "RIDER", null))
+                    .isInstanceOf(InvalidTripStateException.class);
+
+            verify(tripRepository, never()).save(any());
+        }
+
+        @ParameterizedTest(name = "cancel from {0} is allowed")
+        @EnumSource(value = TripStatus.class,
+                names = {"REQUESTED", "ACCEPTED", "ARRIVED", "IN_PROGRESS"})
+        @DisplayName("cancel is allowed from every non-terminal state")
+        void cancelAllowedFromNonTerminalStates(TripStatus from) {
+            when(tripRepository.findById(TRIP_ID))
+                    .thenReturn(Optional.of(trip(from, driver(DriverStatus.ON_TRIP))));
+            stubSaveReturnsArgument();
+            when(driverProfileRepository.save(any(DriverProfile.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            TripResponse response = tripService.cancelTrip(TRIP_ID, rider().getId(), "RIDER", null);
+
+            assertThat(response.getStatus()).isEqualTo(TripStatus.CANCELLED);
         }
     }
 }

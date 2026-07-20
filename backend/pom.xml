@@ -20,6 +20,12 @@
     <properties>
         <java.version>21</java.version>
         <jjwt.version>0.12.6</jjwt.version>
+        <bucket4j.version>8.10.1</bucket4j.version>
+        <!-- Overrides the Spring Boot 3.3.4 BOM's Testcontainers version.
+             The managed version negotiates Docker API 1.32, which Docker 29+
+             refuses ("client version 1.32 is too old. Minimum supported API
+             version is 1.40"). -->
+        <testcontainers.version>1.21.3</testcontainers.version>
     </properties>
 
     <dependencies>
@@ -42,6 +48,20 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- Powers the @RateLimited aspect (see aspect/RateLimitAspect). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <!-- Token-bucket rate limiting, in-process. Buckets live in a
+             ConcurrentHashMap keyed by user id, so limits are per-instance;
+             a multi-instance deployment would want bucket4j-redis instead. -->
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j-core</artifactId>
+            <version>${bucket4j.version}</version>
         </dependency>
 
         <dependency>
@@ -90,10 +110,61 @@
             <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
+
+        <!-- Integration tests run against real Postgres so the pessimistic
+             locking in findByIdForUpdate is exercised for real. Versions come
+             from the Spring Boot BOM. These tests are tagged "integration" and
+             excluded by default (see surefire config below) because they need
+             a Docker socket and pull an image. -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <profiles>
+        <!-- mvn test -Pintegration  ->  also runs the Testcontainers suites.
+             Requires a reachable Docker daemon. -->
+        <profile>
+            <id>integration</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <excludedGroups combine.self="override"/>
+                            <systemPropertyVariables>
+                                <!-- docker-java defaults to Docker API 1.32,
+                                     which Docker 29+ refuses outright ("client
+                                     version 1.32 is too old"). Pin a version
+                                     inside the supported range. -->
+                                <api.version>1.44</api.version>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Default build stays offline-safe: container-backed
+                         tests are opted into via -Pintegration. -->
+                    <excludedGroups>integration</excludedGroups>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

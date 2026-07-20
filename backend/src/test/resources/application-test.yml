@@ -1,0 +1,40 @@
+# Profile used by the Testcontainers-backed integration suites.
+# The datasource URL/credentials are injected at runtime by
+# AbstractPostgresIntegrationTest via @DynamicPropertySource.
+spring:
+  jpa:
+    hibernate:
+      # Deliberately "update", not "create-drop". The container is fresh per
+      # run, so the schema starts empty either way - but create-drop re-runs on
+      # every application-context refresh, and a second context dropping the
+      # schema underneath a live one deadlocks against its open locks (every
+      # request then 500s on a connection timeout). Tests isolate themselves
+      # with unique emails instead. DataLoader is excluded from this profile
+      # (@Profile("!test")) so seeded emails cannot collide either.
+      ddl-auto: update
+    show-sql: false
+    open-in-view: false
+
+dispatchhub:
+  jwt:
+    secret: dGhpc2lzYXRlc3RzZWNyZXRrZXlmb3JkaXNwYXRjaGh1YmRldmVsb3BtZW50b25seQ==
+    expiration-ms: 900000
+    issuer: dispatchhub-api-test
+  cors:
+    allowed-origins: http://localhost:4200
+  fare:
+    base-fare: 2.50
+    per-km-rate: 1.20
+    per-minute-rate: 0.25
+    surge-multiplier: 1.0
+  ratelimit:
+    # Off: the lifecycle suite issues many trip requests in a row and would
+    # otherwise trip the limiter partway through. Rate limiting has its own
+    # dedicated unit test.
+    enabled: false
+
+logging:
+  level:
+    root: WARN
+    com.credx.dispatchhub: INFO
+    org.hibernate.SQL: WARN
