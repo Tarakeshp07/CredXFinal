@@ -13,10 +13,10 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: ghcr.io/rajaguru2004/dispatchhub-backend:${TAG:-latest}
+    image: rajaguru2004/dispatchhub-backend:${TAG:-latest}
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: ghcr.io/rajaguru2004/dispatchhub-frontend:${TAG:-latest}
+    image: rajaguru2004/dispatchhub-frontend:${TAG:-latest}

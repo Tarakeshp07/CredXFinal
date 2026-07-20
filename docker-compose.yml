@@ -43,7 +43,7 @@ services:
     #   - "5432:5432"
 
   backend:
-    image: ghcr.io/rajaguru2004/dispatchhub-backend:${TAG:-latest}
+    image: rajaguru2004/dispatchhub-backend:${TAG:-latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -84,7 +84,7 @@ services:
     #   - "8080:8080"
 
   frontend:
-    image: ghcr.io/rajaguru2004/dispatchhub-frontend:${TAG:-latest}
+    image: rajaguru2004/dispatchhub-frontend:${TAG:-latest}
     restart: unless-stopped
     depends_on:
       backend:

@@ -16,10 +16,30 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-REGISTRY="ghcr.io"
-NAMESPACE="rajaguru2004"
-BACKEND_IMAGE="${REGISTRY}/${NAMESPACE}/dispatchhub-backend"
-FRONTEND_IMAGE="${REGISTRY}/${NAMESPACE}/dispatchhub-frontend"
+# Docker Hub by default: repos created by a push are PUBLIC unless you opt out,
+# so `docker pull` works for anyone with no login and no manual visibility
+# change. (GHCR defaults new packages to private, which is a manual, browser-only
+# flip per package.)
+#
+# To publish to GHCR instead:
+#   REGISTRY=ghcr.io ./deploy.sh
+REGISTRY="${REGISTRY:-docker.io}"
+NAMESPACE="${NAMESPACE:-rajaguru2004}"
+
+# docker.io is the implicit default registry, so bare `user/image` is the
+# idiomatic Docker Hub reference and is what `docker login` expects.
+if [[ "$REGISTRY" == "docker.io" ]]; then
+    IMAGE_PREFIX="${NAMESPACE}"
+    LOGIN_REGISTRY=""            # `docker login` with no argument targets Hub
+    TOKEN_VAR="DOCKERHUB_TOKEN"
+else
+    IMAGE_PREFIX="${REGISTRY}/${NAMESPACE}"
+    LOGIN_REGISTRY="$REGISTRY"
+    TOKEN_VAR="GHCR_PAT"
+fi
+
+BACKEND_IMAGE="${IMAGE_PREFIX}/dispatchhub-backend"
+FRONTEND_IMAGE="${IMAGE_PREFIX}/dispatchhub-frontend"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
@@ -86,13 +106,22 @@ TAGS=("$GIT_SHA" "latest")
 [[ -n "$EXTRA_TAG" ]] && TAGS+=("$EXTRA_TAG")
 
 if [[ "$PUSH" == true ]]; then
-    if [[ -n "${GHCR_PAT:-}" ]]; then
+    TOKEN="${!TOKEN_VAR:-}"
+    if [[ -n "$TOKEN" ]]; then
         info "Logging in to ${REGISTRY} as ${NAMESPACE}"
         # Via stdin so the token never lands in shell history or the process list.
-        printf '%s' "$GHCR_PAT" | docker login "$REGISTRY" -u "$NAMESPACE" --password-stdin
+        if [[ -n "$LOGIN_REGISTRY" ]]; then
+            printf '%s' "$TOKEN" | docker login "$LOGIN_REGISTRY" -u "$NAMESPACE" --password-stdin
+        else
+            printf '%s' "$TOKEN" | docker login -u "$NAMESPACE" --password-stdin
+        fi
     else
-        warn "GHCR_PAT is not set; assuming you are already logged in to ${REGISTRY}."
-        warn "If the push fails: export GHCR_PAT=<classic PAT with write:packages>"
+        warn "${TOKEN_VAR} is not set; assuming you are already logged in to ${REGISTRY}."
+        if [[ "$REGISTRY" == "docker.io" ]]; then
+            warn "If the push fails: export DOCKERHUB_TOKEN=<access token from hub.docker.com/settings/security>"
+        else
+            warn "If the push fails: export GHCR_PAT=<classic PAT with write:packages>"
+        fi
     fi
 fi
 
@@ -155,7 +184,24 @@ if [[ "$PUSH" == true ]]; then
     [[ "$BUILD_BACKEND"  == true ]] && docker buildx imagetools inspect "${BACKEND_IMAGE}:${GIT_SHA}"  >/dev/null && info "ok: ${BACKEND_IMAGE}:${GIT_SHA}"
     [[ "$BUILD_FRONTEND" == true ]] && docker buildx imagetools inspect "${FRONTEND_IMAGE}:${GIT_SHA}" >/dev/null && info "ok: ${FRONTEND_IMAGE}:${GIT_SHA}"
 
-    cat <<EOF
+    if [[ "$REGISTRY" == "docker.io" ]]; then
+        cat <<EOF
+
+${GREEN}Pushed.${RESET} Tags: ${TAGS[*]}
+
+Docker Hub repositories are public by default, so this needs no visibility
+change. Anyone can now run, with no login:
+
+  docker compose pull && docker compose up -d
+
+  https://hub.docker.com/r/${NAMESPACE}/dispatchhub-backend
+  https://hub.docker.com/r/${NAMESPACE}/dispatchhub-frontend
+
+${YELLOW}Note:${RESET} public images mean the seeded demo credentials are public
+too - set DISPATCHHUB_SEED_ENABLED=false for anything internet-reachable.
+EOF
+    else
+        cat <<EOF
 
 ${GREEN}Pushed.${RESET} Tags: ${TAGS[*]}
 
@@ -174,6 +220,7 @@ Then, anywhere:
 
   docker compose pull && docker compose up -d
 EOF
+    fi
 else
     info "Built locally; nothing pushed (--no-push)."
 fi

@@ -404,7 +404,9 @@ Not required, but fair game for standing out:
 ---
 ## 🐳 Running with Docker (Recommended)
 
-The whole stack — Postgres, the Spring Boot API, and the Angular SPA behind nginx — ships as prebuilt images on GHCR. No JDK, Maven, Node, or Postgres needed on the host; only Docker.
+The whole stack — Postgres, the Spring Boot API, and the Angular SPA behind
+nginx — ships as prebuilt images on GHCR. No JDK, Maven, Node, or Postgres
+needed on the host; only Docker.
 
 ```bash
 mkdir dispatchhub && cd dispatchhub
@@ -453,11 +455,13 @@ docker compose down -v                        # DESTROYS the database volume
 ### Building and Publishing Images
 
 ```bash
-export GHCR_PAT=<classic PAT with write:packages>
+# Access token from https://hub.docker.com/settings/security
+export DOCKERHUB_TOKEN=<token>
+
 ./deploy.sh                  # build both, tag <git-sha> + latest, push
 ./deploy.sh --tag 0.1.0      # also tag a semver release
 ./deploy.sh --no-push        # build locally only
-./deploy.sh --multi-arch     # amd64 + arm64 (arm64 builds under emulation — slow)
+./deploy.sh --multi-arch     # amd64 + arm64 (slow: arm64 builds under emulation)
 ```
 
 To build locally without publishing anything, use the build overlay:
@@ -467,11 +471,15 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml build
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d
 ```
 
-> **One-time step after the first push:** new GHCR packages default to **private**. `docker compose pull` on anyone else's machine will fail with `denied` until each package is made public. Go to:
-> `https://github.com/users/Tarakeshp07/packages/container/dispatchhub-backend/settings`
-> (and `…/dispatchhub-frontend/settings`) to switch visibility.
+> **One-time step after the first push:** new GHCR packages default to
+> **private**, so `docker compose pull` on anyone else's machine fails with
+> `denied` until each package is made public. That switch is manual and
+> browser-only, at
+> `https://github.com/users/rajaguru2004/packages/container/dispatchhub-backend/settings`
+> (and `…/dispatchhub-frontend/settings`).
 >
-> Making the images public also makes the seeded demo credentials public — set `DISPATCHHUB_SEED_ENABLED=false` for anything internet-reachable.
+> Making the images public also makes the seeded demo credentials public — set
+> `DISPATCHHUB_SEED_ENABLED=false` for anything internet-reachable.
 
 ---
 
