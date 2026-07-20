@@ -21,6 +21,7 @@ import com.credx.dispatchhub.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -103,15 +104,36 @@ public class TripService {
 
     /**
      * Returns a single trip by id. Used by both the rider-facing trip detail
-     * page and the admin dashboard, so it does NOT restrict by requester -
-     * callers (controller layer) are expected to apply their own authorization
-     * before exposing this to a non-admin caller.
+     * page and the admin dashboard. The caller must be a party to the trip -
+     * its rider, its assigned driver, or an ADMIN - otherwise this throws
+     * AccessDeniedException (mapped to 403). Pass the authenticated caller's
+     * id and role so ownership can be enforced here.
      */
     @Transactional(readOnly = true)
-    public TripResponse getTripById(Long tripId) {
+    public TripResponse getTripById(Long tripId, Long requesterUserId, String role) {
         Trip trip = tripRepository.findByIdWithRiderAndDriver(tripId)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
+        assertTripParty(trip, requesterUserId, role);
         return toResponse(trip);
+    }
+
+    /**
+     * Verifies the caller is a legitimate party to the trip: an ADMIN (allowed
+     * on any trip), the trip's rider, or the trip's assigned driver. Throws
+     * AccessDeniedException (403) otherwise. Central to preventing IDOR - a
+     * user reaching another user's trip just by supplying its id.
+     */
+    private void assertTripParty(Trip trip, Long requesterUserId, String role) {
+        if ("ADMIN".equals(role)) {
+            return;
+        }
+        boolean isRider = trip.getRider() != null
+                && trip.getRider().getId().equals(requesterUserId);
+        boolean isAssignedDriver = trip.getDriver() != null
+                && trip.getDriver().getUser().getId().equals(requesterUserId);
+        if (!isRider && !isAssignedDriver) {
+            throw new AccessDeniedException("You are not a party to this trip");
+        }
     }
 
     @Transactional
@@ -212,16 +234,17 @@ public class TripService {
     }
 
     /**
-     * Cancels a trip. Riders can cancel their own trip; drivers can cancel a
-     * trip assigned to them. NOTE: this only checks that the trip exists and
-     * is in a cancellable state - it does not verify the caller is the rider
-     * who requested it before allowing the cancellation to proceed for the
-     * rider-initiated path.
+     * Cancels a trip. An ADMIN may cancel any trip; a RIDER may cancel only
+     * their own trip; a DRIVER only a trip assigned to them. The caller's
+     * party membership is verified before any state transition, so a rider
+     * cannot cancel another rider's trip by supplying its id.
      */
     @Transactional
-    public TripResponse cancelTrip(Long tripId, Long requesterUserId, CancelTripRequest request) {
+    public TripResponse cancelTrip(Long tripId, Long requesterUserId, String role, CancelTripRequest request) {
         Trip trip = tripRepository.findById(tripId)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
+
+        assertTripParty(trip, requesterUserId, role);
 
         if (trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED) {
             throw new InvalidTripStateException("Trip is already " + trip.getStatus());

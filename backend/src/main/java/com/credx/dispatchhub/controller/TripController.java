@@ -68,12 +68,13 @@ public class TripController {
         return ResponseEntity.ok(PageResponse.of(tripService.listTripsForDriver(driverProfileId, pageable)));
     }
 
-    // Any authenticated user (rider, driver, admin) can fetch a trip by id -
-    // used by the admin dashboard's trip detail page as well as the rider's
-    // own trip detail page. Ownership of the trip is not verified here.
+    // Any authenticated rider/driver/admin may hit this endpoint, but the
+    // service enforces that the caller is a party to the trip (its rider, its
+    // assigned driver, or an ADMIN) - a rider cannot read another rider's trip.
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('RIDER', 'DRIVER', 'ADMIN')")
     public ResponseEntity<TripResponse> getTrip(@PathVariable Long id) {
-        return ResponseEntity.ok(tripService.getTripById(id));
+        return ResponseEntity.ok(tripService.getTripById(id, currentUser.id(), currentUser.role()));
     }
 
     @PostMapping("/{id}/accept")
@@ -101,14 +102,14 @@ public class TripController {
         return ResponseEntity.ok(tripService.completeTrip(id, currentUser.id(), request));
     }
 
-    // Riders cancel their own trips, drivers can cancel a trip assigned to
-    // them. The service layer checks trip state but not that the calling
-    // rider actually owns this trip.
+    // Riders cancel their own trips, drivers cancel a trip assigned to them,
+    // admins cancel any trip. The service verifies the caller is a party to
+    // this trip (not just its state) before cancelling.
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('RIDER', 'DRIVER', 'ADMIN')")
     public ResponseEntity<TripResponse> cancelTrip(@PathVariable Long id,
                                                      @Valid @RequestBody(required = false) CancelTripRequest request) {
-        return ResponseEntity.ok(tripService.cancelTrip(id, currentUser.id(), request));
+        return ResponseEntity.ok(tripService.cancelTrip(id, currentUser.id(), currentUser.role(), request));
     }
 
     @PostMapping("/{id}/review")
