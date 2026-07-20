@@ -1,0 +1,84 @@
+<div class="dh-page">
+  <div class="dh-page-header">
+    <h1>Incoming requests</h1>
+  </div>
+
+  @if (actionError()) {
+    <mat-card class="action-error">
+      <mat-icon>error_outline</mat-icon>
+      <span>{{ actionError() }}</span>
+    </mat-card>
+  }
+
+  @if (loading()) {
+    <div class="dh-loading-state">
+      <mat-spinner diameter="40"></mat-spinner>
+      <p>Loading incoming requests...</p>
+    </div>
+  } @else if (!available()) {
+    <mat-card class="dh-empty-state">
+      <mat-icon>notifications_off</mat-icon>
+      <p>Live trip requests will appear here once you're online.</p>
+      <p class="hint">Set your status to AVAILABLE to start receiving requests.</p>
+    </mat-card>
+  } @else if (error()) {
+    <mat-card class="dh-empty-state">
+      <mat-icon>error_outline</mat-icon>
+      <p>{{ error() }}</p>
+    </mat-card>
+  } @else if (requests().length === 0) {
+    <mat-card class="dh-empty-state">
+      <mat-icon>notifications_active</mat-icon>
+      <p>No incoming requests right now.</p>
+      <p class="hint">New requests appear automatically.</p>
+    </mat-card>
+  } @else {
+    <div class="request-grid">
+      @for (trip of requests(); track trip.id) {
+        <mat-card class="request-card">
+          <div class="request-header">
+            <span class="trip-id">Trip #{{ trip.id }}</span>
+            <span class="requested-at">{{ formatTimestamp(trip.requestedAt) }}</span>
+          </div>
+
+          <div class="request-row">
+            <mat-icon>my_location</mat-icon>
+            <div>
+              <span class="label">Pickup</span>
+              <p>{{ trip.pickupAddress }}</p>
+            </div>
+          </div>
+          <div class="request-row">
+            <mat-icon>flag</mat-icon>
+            <div>
+              <span class="label">Dropoff</span>
+              <p>{{ trip.dropoffAddress }}</p>
+            </div>
+          </div>
+
+          <div class="request-meta">
+            @if (trip.fareEstimate) {
+              <span><mat-icon>payments</mat-icon> ${{ trip.fareEstimate.toFixed(2) }}</span>
+            }
+            @if (trip.distanceKm) {
+              <span><mat-icon>straighten</mat-icon> {{ trip.distanceKm.toFixed(1) }} km</span>
+            }
+          </div>
+
+          <button
+            mat-raised-button
+            color="primary"
+            class="accept-btn"
+            [disabled]="accepting() !== null"
+            (click)="accept(trip)">
+            @if (accepting() === trip.id) {
+              <mat-spinner diameter="18"></mat-spinner>
+            } @else {
+              <ng-container>Accept</ng-container>
+            }
+          </button>
+        </mat-card>
+      }
+    </div>
+  }
+</div>

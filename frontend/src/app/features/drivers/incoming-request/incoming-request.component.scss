@@ -1,0 +1,92 @@
+.hint {
+  font-size: 0.8rem;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.action-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  color: #b00020;
+
+  mat-icon {
+    color: #b00020;
+  }
+}
+
+.request-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.request-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.request-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.trip-id {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.requested-at {
+  font-size: 0.8rem;
+  color: rgba(0, 0, 0, 0.6);
+}
+
+.request-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 0;
+
+  .label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: rgba(0, 0, 0, 0.54);
+    letter-spacing: 0.04em;
+  }
+
+  p {
+    margin: 2px 0 0;
+  }
+}
+
+.request-meta {
+  display: flex;
+  gap: 20px;
+  padding: 12px 0;
+  color: rgba(0, 0, 0, 0.7);
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  mat-icon {
+    font-size: 18px;
+    height: 18px;
+    width: 18px;
+  }
+}
+
+.accept-btn {
+  margin-top: auto;
+  align-self: stretch;
+
+  mat-spinner {
+    margin: 0 auto;
+  }
+}

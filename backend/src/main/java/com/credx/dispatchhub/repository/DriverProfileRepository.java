@@ -2,10 +2,12 @@ package com.credx.dispatchhub.repository;
 
 import com.credx.dispatchhub.entity.DriverProfile;
 import com.credx.dispatchhub.enums.DriverStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,6 +22,17 @@ public interface DriverProfileRepository extends JpaRepository<DriverProfile, Lo
     // page query, eliminating the per-row SELECT that DriverService#toResponse()
     // previously triggered when calling driver.getUser() on each page element.
     @EntityGraph(attributePaths = {"user"})
+    /**
+     * Same lookup as {@link #findByUserId(Long)} but acquires a pessimistic
+     * write lock (SELECT ... FOR UPDATE) on the driver row. Used by the
+     * accept-trip flow so two concurrent accepts that would assign the same
+     * driver are serialized: the second transaction blocks until the first
+     * commits, then re-reads the now ON_TRIP status and is correctly rejected.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from DriverProfile d where d.user.id = :userId")
+    Optional<DriverProfile> findByUserIdForUpdate(@Param("userId") Long userId);
+
     Page<DriverProfile> findByStatus(DriverStatus status, Pageable pageable);
 
     // Non-paginated overload used internally (e.g. dispatch logic) — no
@@ -35,10 +48,25 @@ public interface DriverProfileRepository extends JpaRepository<DriverProfile, Lo
     @Query("select d from DriverProfile d join fetch d.user where d.id = :id")
     Optional<DriverProfile> findByIdWithUser(@Param("id") Long id);
 
-    // TODO: implement a real "nearby drivers" query, e.g. using a bounding-box
-    // pre-filter on currentLat/currentLng followed by a haversine distance
-    // check, or PostGIS ST_DWithin if we add the extension. For now this is
-    // unused - see DriverService#findNearbyAvailableDrivers.
-    @Query("select d from DriverProfile d where d.status = com.credx.dispatchhub.enums.DriverStatus.AVAILABLE")
+    @Query("select d from DriverProfile d join fetch d.user "
+            + "where d.status = com.credx.dispatchhub.enums.DriverStatus.AVAILABLE")
     List<DriverProfile> findAllAvailableForNearbySearch();
+
+    /**
+     * Bounding-box pre-filter for nearby-driver search. Cheap coarse pass on
+     * indexed lat/lng columns; the caller still applies an exact haversine
+     * check (see GeoUtils#distanceKm) to trim the box corners.
+     *
+     * <p>{@code join fetch d.user} keeps the response mapping from firing one
+     * extra SELECT per candidate (the N+1 pattern of BUG-02).
+     */
+    @Query("select d from DriverProfile d join fetch d.user "
+            + "where d.status = com.credx.dispatchhub.enums.DriverStatus.AVAILABLE "
+            + "and d.currentLat is not null and d.currentLng is not null "
+            + "and d.currentLat between :minLat and :maxLat "
+            + "and d.currentLng between :minLng and :maxLng")
+    List<DriverProfile> findAvailableWithinBoundingBox(@Param("minLat") double minLat,
+                                                       @Param("maxLat") double maxLat,
+                                                       @Param("minLng") double minLng,
+                                                       @Param("maxLng") double maxLng);
 }

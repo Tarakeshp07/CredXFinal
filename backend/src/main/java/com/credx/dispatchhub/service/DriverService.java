@@ -8,6 +8,7 @@ import com.credx.dispatchhub.entity.DriverProfile;
 import com.credx.dispatchhub.enums.DriverStatus;
 import com.credx.dispatchhub.exception.ResourceNotFoundException;
 import com.credx.dispatchhub.repository.DriverProfileRepository;
+import com.credx.dispatchhub.util.GeoUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -15,10 +16,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class DriverService {
+
+    private static final int MAX_NEARBY_RESULTS = 20;
+    private static final double MAX_RADIUS_KM = 100.0;
+    private static final double KM_PER_DEGREE_LAT = 111.0;
+    /** Floor on km-per-degree-longitude so a near-pole search can't blow up the box. */
+    private static final double MIN_KM_PER_DEGREE_LNG = 1.0;
 
     private final DriverProfileRepository driverProfileRepository;
 
@@ -87,14 +95,47 @@ public class DriverService {
     }
 
     /**
-     * TODO: implement real "nearby available drivers" search.
-     * Intended approach: bounding-box pre-filter on currentLat/currentLng using
-     * the requested radiusKm, then a precise haversine distance check (see
-     * GeoUtils#distanceKm) to filter/sort candidates, capped to a reasonable
-     * result size. Not wired to any controller endpoint yet.
+     * Finds AVAILABLE drivers within {@code radiusKm} of the given point,
+     * nearest first.
+     *
+     * <p>Two passes: a bounding-box query narrows the candidate set in the
+     * database, then an exact haversine distance decides membership and sort
+     * order. The box is a square around the point, so its corners reach past
+     * the radius - the haversine pass is what trims them.
      */
+    @Transactional(readOnly = true)
     public List<DriverProfileResponse> findNearbyAvailableDrivers(double lat, double lng, double radiusKm) {
-        throw new UnsupportedOperationException("Nearby driver search is not implemented yet");
+        validateSearchArgs(lat, lng, radiusKm);
+
+        double latDelta = radiusKm / KM_PER_DEGREE_LAT;
+        // Longitude degrees shrink toward the poles; clamp cos() so a near-pole
+        // search widens the box instead of dividing by ~0.
+        double lngKmPerDegree = Math.max(KM_PER_DEGREE_LAT * Math.cos(Math.toRadians(lat)), MIN_KM_PER_DEGREE_LNG);
+        double lngDelta = radiusKm / lngKmPerDegree;
+
+        List<DriverProfile> candidates = driverProfileRepository.findAvailableWithinBoundingBox(
+                lat - latDelta, lat + latDelta, lng - lngDelta, lng + lngDelta);
+
+        return candidates.stream()
+                .filter(d -> d.getCurrentLat() != null && d.getCurrentLng() != null)
+                .map(d -> Map.entry(d, GeoUtils.distanceKm(lat, lng, d.getCurrentLat(), d.getCurrentLng())))
+                .filter(e -> e.getValue() <= radiusKm)
+                .sorted(Map.Entry.comparingByValue())
+                .limit(MAX_NEARBY_RESULTS)
+                .map(e -> toResponse(e.getKey()))
+                .toList();
+    }
+
+    private void validateSearchArgs(double lat, double lng, double radiusKm) {
+        if (Double.isNaN(lat) || lat < -90 || lat > 90) {
+            throw new IllegalArgumentException("lat must be between -90 and 90");
+        }
+        if (Double.isNaN(lng) || lng < -180 || lng > 180) {
+            throw new IllegalArgumentException("lng must be between -180 and 180");
+        }
+        if (Double.isNaN(radiusKm) || radiusKm <= 0 || radiusKm > MAX_RADIUS_KM) {
+            throw new IllegalArgumentException("radiusKm must be greater than 0 and at most " + MAX_RADIUS_KM);
+        }
     }
 
     private DriverProfileResponse toResponse(DriverProfile driver) {

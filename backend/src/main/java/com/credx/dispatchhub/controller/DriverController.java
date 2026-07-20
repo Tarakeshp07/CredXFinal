@@ -16,6 +16,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/drivers")
 @RequiredArgsConstructor
@@ -61,18 +63,14 @@ public class DriverController {
     }
 
     /**
-     * TODO: implement "nearby available drivers" lookup for the rider-facing
-     * ride-request flow (e.g. to show "3 drivers nearby" before requesting).
-     * DriverService#findNearbyAvailableDrivers currently throws
-     * UnsupportedOperationException, which the global exception handler maps
-     * to a 501 response - swap it out once the query is implemented.
+     * Nearby AVAILABLE drivers for the rider-facing ride-request flow
+     * (e.g. "3 drivers nearby" before requesting). Nearest first.
      */
     @GetMapping("/nearby")
-    public ResponseEntity<Void> findNearbyDrivers(
+    public ResponseEntity<List<DriverProfileResponse>> findNearbyDrivers(
             @RequestParam double lat,
             @RequestParam double lng,
             @RequestParam(defaultValue = "5") double radiusKm) {
-        driverService.findNearbyAvailableDrivers(lat, lng, radiusKm);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(driverService.findNearbyAvailableDrivers(lat, lng, radiusKm));
     }
 }
