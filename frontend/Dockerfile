@@ -40,5 +40,8 @@ COPY --from=build /app/dist/dispatchhub-frontend/browser/ /usr/share/nginx/html/
 
 EXPOSE 80
 
+# 127.0.0.1, not localhost: busybox wget resolves localhost to ::1 first, and
+# this nginx only listens on IPv4, so the probe gets "connection refused" and
+# the container reports unhealthy while serving traffic perfectly well.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-    CMD wget --quiet --tries=1 --spider http://localhost/ || exit 1
+    CMD wget --quiet --tries=1 --spider http://127.0.0.1/ || exit 1
