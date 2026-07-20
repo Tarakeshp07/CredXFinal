@@ -194,8 +194,8 @@ You are not expected to finish everything. Prioritize.
 ## Running with Docker (recommended)
 
 The whole stack — Postgres, the Spring Boot API, and the Angular SPA behind
-nginx — ships as prebuilt images on GHCR. No JDK, Maven, Node, or Postgres
-needed on the host; only Docker.
+nginx — ships as prebuilt public images on Docker Hub. No JDK, Maven, Node, or
+Postgres needed on the host; only Docker. No registry login required.
 
 ```bash
 mkdir dispatchhub && cd dispatchhub
@@ -250,11 +250,20 @@ volume is the only copy of the data.
 ### Building and publishing images
 
 ```bash
-export GHCR_PAT=<classic PAT with write:packages>
+# Access token from https://hub.docker.com/settings/security
+export DOCKERHUB_TOKEN=<token>
+
 ./deploy.sh                  # build both, tag <git-sha> + latest, push
 ./deploy.sh --tag 0.1.0      # also tag a semver release
 ./deploy.sh --no-push        # build locally only
 ./deploy.sh --multi-arch     # amd64 + arm64 (slow: arm64 builds under emulation)
+```
+
+Images publish to Docker Hub as `rajaguru2004/dispatchhub-{backend,frontend}`.
+To publish to GHCR instead:
+
+```bash
+REGISTRY=ghcr.io GHCR_PAT=<classic PAT with write:packages> ./deploy.sh
 ```
 
 To build locally without publishing anything, layer on the build overlay
@@ -266,14 +275,12 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml build
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d
 ```
 
-> **One-time step after the first push:** new GHCR packages default to
-> **private**, so `docker compose pull` on anyone else's machine fails with
-> `denied` until each package is made public. That switch is manual and
-> browser-only, at
-> `https://github.com/users/rajaguru2004/packages/container/dispatchhub-backend/settings`
-> (and `…/dispatchhub-frontend/settings`).
+> Docker Hub repositories are public by default on first push, so there is no
+> visibility step to remember. (GHCR is the opposite — new packages are private
+> until manually flipped in the browser, which is why Docker Hub is the default
+> here.)
 >
-> Making the images public also makes the seeded demo credentials public — set
+> Public images mean the seeded demo credentials are public too — set
 > `DISPATCHHUB_SEED_ENABLED=false` for anything internet-reachable.
 
 ---
