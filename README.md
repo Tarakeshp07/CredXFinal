@@ -191,7 +191,94 @@ You are not expected to finish everything. Prioritize.
 
 ---
 
-## Setup Instructions
+## Running with Docker (recommended)
+
+The whole stack — Postgres, the Spring Boot API, and the Angular SPA behind
+nginx — ships as prebuilt images on GHCR. No JDK, Maven, Node, or Postgres
+needed on the host; only Docker.
+
+```bash
+mkdir dispatchhub && cd dispatchhub
+
+# Fetch just these two files - no clone required.
+curl -O https://raw.githubusercontent.com/Tarakeshp07/CredXFinal/main/docker-compose.yml
+curl -o .env https://raw.githubusercontent.com/Tarakeshp07/CredXFinal/main/.env.example
+
+# Fill in the two required secrets:
+#   DB_PASSWORD=$(openssl rand -base64 24)
+#   JWT_SECRET=$(openssl rand -base64 48)
+$EDITOR .env
+
+docker compose pull
+docker compose up -d
+```
+
+Then open <http://localhost> and sign in with any seeded account
+(`rider1@dispatchhub.com` / `Rider123!`, `driver1@dispatchhub.com` /
+`Driver123!`, `admin@dispatchhub.com` / `Admin123!`).
+
+The backend takes 25–45s to become healthy on first boot while Hibernate
+creates the schema and `DataLoader` seeds it. `docker compose ps` shows all
+three services `healthy` when it is ready.
+
+### Verifying the stack
+
+Each step isolates one layer, so a failure tells you where to look:
+
+```bash
+docker compose exec db pg_isready -U dispatchhub -d dispatchhub   # database
+docker compose exec backend curl -fsS localhost:8080/actuator/health  # API (8080 is not published)
+curl -fsS http://localhost/actuator/health                        # ...through nginx
+curl -fsS http://localhost/dashboard -o /dev/null -w '%{http_code}\n'  # SPA deep-link routing
+```
+
+If the second passes but the third fails, the problem is the nginx proxy, not
+the application.
+
+### Updating and rolling back
+
+```bash
+docker compose pull && docker compose up -d   # update
+TAG=<git-sha> docker compose up -d            # roll back to a specific build
+docker compose down                           # stop, keep data
+docker compose down -v                        # DESTROYS the database volume
+```
+
+`-v` is not recoverable. With `ddl-auto: update` and no migration tool, that
+volume is the only copy of the data.
+
+### Building and publishing images
+
+```bash
+export GHCR_PAT=<classic PAT with write:packages>
+./deploy.sh                  # build both, tag <git-sha> + latest, push
+./deploy.sh --tag 0.1.0      # also tag a semver release
+./deploy.sh --no-push        # build locally only
+./deploy.sh --multi-arch     # amd64 + arm64 (slow: arm64 builds under emulation)
+```
+
+To build locally without publishing anything, layer on the build overlay
+(deliberately not an auto-loaded `docker-compose.override.yml`, so a local
+build can never silently stand in for a released image):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml build
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d
+```
+
+> **One-time step after the first push:** new GHCR packages default to
+> **private**, so `docker compose pull` on anyone else's machine fails with
+> `denied` until each package is made public. That switch is manual and
+> browser-only, at
+> `https://github.com/users/rajaguru2004/packages/container/dispatchhub-backend/settings`
+> (and `…/dispatchhub-frontend/settings`).
+>
+> Making the images public also makes the seeded demo credentials public — set
+> `DISPATCHHUB_SEED_ENABLED=false` for anything internet-reachable.
+
+---
+
+## Setup Instructions (running from source)
 
 ### Prerequisites
 
