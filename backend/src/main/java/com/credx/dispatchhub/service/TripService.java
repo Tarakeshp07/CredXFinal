@@ -116,19 +116,22 @@ public class TripService {
 
     @Transactional
     public TripResponse acceptTrip(Long tripId, Long driverUserId) {
-        Trip trip = tripRepository.findById(tripId)
+        // Pessimistic write lock on the trip row: two concurrent accepts of the
+        // same trip are serialized here, so only the first sees REQUESTED.
+        Trip trip = tripRepository.findByIdForUpdate(tripId)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
 
         if (trip.getStatus() != TripStatus.REQUESTED) {
             throw new InvalidTripStateException("Trip is no longer available to accept");
         }
 
-        DriverProfile driver = driverProfileRepository.findByUserId(driverUserId)
+        // Pessimistic write lock on the driver row closes the check-then-act
+        // race: two concurrent accepts that would assign the SAME driver to two
+        // different trips are serialized, so the second one below reads the
+        // now ON_TRIP status and is rejected instead of double-booking.
+        DriverProfile driver = driverProfileRepository.findByUserIdForUpdate(driverUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Driver profile not found"));
 
-        // Check-then-act on driver availability: two concurrent accept requests
-        // for two different trips can both read AVAILABLE here before either
-        // write lands, so both trips end up assigned to the same driver.
         if (driver.getStatus() != DriverStatus.AVAILABLE) {
             throw new DriverUnavailableException("Driver is not currently available");
         }
@@ -234,6 +237,41 @@ public class TripService {
                 .status(TripStatus.CANCELLED)
                 .changedAt(Instant.now())
                 .note(request != null ? request.reason() : null)
+                .build());
+
+        if (trip.getDriver() != null && trip.getDriver().getStatus() == DriverStatus.ON_TRIP) {
+            DriverProfile driver = trip.getDriver();
+            driver.setStatus(DriverStatus.AVAILABLE);
+            driverProfileRepository.save(driver);
+        }
+
+        return toResponse(tripRepository.save(trip));
+    }
+
+    /**
+     * Admin recovery action for a trip stuck mid-lifecycle (ACCEPTED / ARRIVED /
+     * IN_PROGRESS) because a driver went offline or their app crashed. Unlike
+     * {@link #cancelTrip}, this is an admin override: it force-transitions any
+     * non-terminal trip to CANCELLED and releases the assigned driver back to
+     * AVAILABLE. Authorization (ADMIN-only) is enforced at the controller layer.
+     */
+    @Transactional
+    public TripResponse forceCancelTrip(Long tripId, Long adminUserId) {
+        Trip trip = tripRepository.findById(tripId)
+                .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
+
+        if (trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED) {
+            throw new InvalidTripStateException("Trip is already " + trip.getStatus());
+        }
+
+        String note = "Force-cancelled by admin (user id: " + adminUserId + ")";
+        trip.setStatus(TripStatus.CANCELLED);
+        trip.setCancelledAt(Instant.now());
+        trip.setCancellationReason(note);
+        trip.addStatusHistory(TripStatusHistory.builder()
+                .status(TripStatus.CANCELLED)
+                .changedAt(Instant.now())
+                .note(note)
                 .build());
 
         if (trip.getDriver() != null && trip.getDriver().getStatus() == DriverStatus.ON_TRIP) {
