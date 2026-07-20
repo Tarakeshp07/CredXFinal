@@ -4,6 +4,7 @@ import com.credx.dispatchhub.entity.Trip;
 import com.credx.dispatchhub.enums.TripStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,17 +15,24 @@ import java.util.Optional;
 
 public interface TripRepository extends JpaRepository<Trip, Long> {
 
-    // NOTE: this does not eagerly join rider/driver, so anything that iterates
-    // the page and touches trip.getRider()/trip.getDriver() will trigger a
-    // separate SELECT per row (see TripService#toResponseList).
+    // @EntityGraph causes a LEFT JOIN FETCH for rider, driver, and driver.user
+    // in the same SQL statement as the page query, eliminating the N+1 selects
+    // that previously fired in TripService#toResponse() when iterating the page.
+    // The count query that Spring Data issues for pagination is kept separate
+    // (Spring Data's default behaviour) so totalElements / totalPages stay correct.
+    @EntityGraph(attributePaths = {"rider", "driver", "driver.user"})
     Page<Trip> findAll(Pageable pageable);
 
+    @EntityGraph(attributePaths = {"rider", "driver", "driver.user"})
     Page<Trip> findByStatus(TripStatus status, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"rider", "driver", "driver.user"})
     Page<Trip> findByRiderId(Long riderId, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"rider", "driver", "driver.user"})
     Page<Trip> findByRiderIdAndStatus(Long riderId, TripStatus status, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"rider", "driver", "driver.user"})
     Page<Trip> findByDriverId(Long driverId, Pageable pageable);
 
     List<Trip> findByRiderIdOrderByRequestedAtDesc(Long riderId);
