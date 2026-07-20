@@ -25,12 +25,27 @@
 .fare-card h2 {
   font-size: 1rem;
   margin: 0 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fare-inline-spinner {
+  flex: 0 0 auto;
 }
 
 .fare-amount {
   font-size: 2rem;
   font-weight: 600;
   color: #1e3a5f;
+  transition: opacity 150ms ease-in-out;
+}
+
+// Dim the previous amount while a newer estimate is in flight, so the rider can
+// tell the number is being refreshed rather than frozen.
+.fare-card--updating .fare-amount,
+.fare-card--updating .fare-meta {
+  opacity: 0.55;
 }
 
 .fare-meta {
